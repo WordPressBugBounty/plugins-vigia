@@ -247,6 +247,12 @@ class VigIA_Crawler_Detector {
             'company'  => 'xAI',
             'category' => 'training',
         ),
+        // robots.txt name in Google's list; xAI publishes no crawler page (404 on 27 Nov 2026). The GrokBot entry above names a GrokBot UA first.
+        'Grok'                => array(
+            'name'     => 'Grok',
+            'company'  => 'xAI',
+            'category' => 'training',
+        ),
 
         // Diffbot
         'Diffbot'             => array(
@@ -291,6 +297,18 @@ class VigIA_Crawler_Detector {
             'name'     => 'MistralAI-Index',
             'company'  => 'Mistral AI',
             'category' => 'search',
+        ),
+        // Documented at docs.mistral.ai/robots (27 Nov 2026).
+        'MistralAI-Training'  => array(
+            'name'     => 'MistralAI-Training',
+            'company'  => 'Mistral AI',
+            'category' => 'training',
+        ),
+        // In Google's list, not on Mistral's page.
+        'MistralBot'          => array(
+            'name'     => 'MistralBot',
+            'company'  => 'Mistral AI',
+            'category' => 'training',
         ),
 
         // Firecrawl
@@ -390,12 +408,35 @@ class VigIA_Crawler_Detector {
             'company'  => 'SB Intuitions',
             'category' => 'training',
         ),
+        // Fetches for Sarashina users; not used for AI development (sbintuitions.co.jp/en/bot/).
+        'SBIntuitions-SearchBot' => array(
+            'name'     => 'SBIntuitions-SearchBot',
+            'company'  => 'SB Intuitions',
+            'category' => 'search',
+        ),
 
         // Moonshot AI (Kimi)
         'Kimi-User'           => array(
             'name'     => 'Kimi-User',
             'company'  => 'Moonshot AI',
             'category' => 'assistant',
+        ),
+        // Documented at kimi.ai/policies/kimi-crawlers (27 Nov 2026).
+        'KimiBot'             => array(
+            'name'     => 'KimiBot',
+            'company'  => 'Moonshot AI',
+            'category' => 'training',
+        ),
+        'Kimi-SearchBot'      => array(
+            'name'     => 'Kimi-SearchBot',
+            'company'  => 'Moonshot AI',
+            'category' => 'search',
+        ),
+        // In Google's list, not on Kimi's page.
+        'MoonshotBot'         => array(
+            'name'     => 'MoonshotBot',
+            'company'  => 'Moonshot AI',
+            'category' => 'training',
         ),
 
         // Yandex
@@ -409,6 +450,82 @@ class VigIA_Crawler_Detector {
         'Cloudflare-AutoRAG'  => array(
             'name'     => 'Cloudflare-AutoRAG',
             'company'  => 'Cloudflare',
+            'category' => 'search',
+        ),
+
+        // 2.8.7: the rest of the training crawlers that Visibility 3.4.1 can block, from the
+        // __usage_ai-training group of www.google.com/robots.txt (27 Nov 2026), named as there.
+        // Where the maker has a crawler page it is cited; the others carry the robots.txt name,
+        // which is also what their UA strings carry, as far as is known.
+        'ChatGLM-Spider'      => array(
+            'name'     => 'ChatGLM-Spider',
+            'company'  => 'Zhipu AI',
+            'category' => 'training',
+        ),
+        // ds.rois.ac.jp/center8/crawler/ (UA Cotoyogi/4.0).
+        'Cotoyogi'            => array(
+            'name'     => 'Cotoyogi',
+            'company'  => 'ROIS-DS',
+            'category' => 'training',
+        ),
+        // elevenlabs.io/docs/bots.
+        'ElevenlabsCrawler'   => array(
+            'name'     => 'ElevenlabsCrawler',
+            'company'  => 'ElevenLabs',
+            'category' => 'training',
+        ),
+        'HySpider'            => array(
+            'name'     => 'HySpider',
+            'company'  => 'Unknown',
+            'category' => 'training',
+        ),
+        // Leipzig Corpora Collection. Matched on LCC-profile, its UA as seen (Mozilla/5.0 (compatible; LCC-profile/1.0)),
+        // not on the three letters, which could sit inside a browser's UA. Named LCC, its robots.txt name.
+        'LCC-profile'         => array(
+            'name'     => 'LCC',
+            'company'  => 'Leipzig University',
+            'category' => 'training',
+        ),
+        'NagetBot'            => array(
+            'name'     => 'NagetBot',
+            'company'  => 'Naget',
+            'category' => 'training',
+        ),
+        'QwenBot'             => array(
+            'name'     => 'QwenBot',
+            'company'  => 'Alibaba',
+            'category' => 'training',
+        ),
+        'recraft-image-dataset' => array(
+            'name'     => 'recraft-image-dataset',
+            'company'  => 'Recraft',
+            'category' => 'training',
+        ),
+        // reflection.ai/bot.
+        'Reflectionbot'       => array(
+            'name'     => 'Reflectionbot',
+            'company'  => 'Reflection AI',
+            'category' => 'training',
+        ),
+        'VelenPublicWebCrawler' => array(
+            'name'     => 'VelenPublicWebCrawler',
+            'company'  => 'Velen',
+            'category' => 'training',
+        ),
+        'web-image-collection-research' => array(
+            'name'     => 'web-image-collection-research',
+            'company'  => 'Unknown',
+            'category' => 'training',
+        ),
+        'YiBot'               => array(
+            'name'     => 'YiBot',
+            'company'  => '01.AI',
+            'category' => 'training',
+        ),
+        // A search index, not training, per crawler.exa.ai (Google lists it with the training ones).
+        'ExaSearchBot'        => array(
+            'name'     => 'ExaSearchBot',
+            'company'  => 'Exa',
             'category' => 'search',
         ),
     );

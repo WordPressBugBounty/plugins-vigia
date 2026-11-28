@@ -3,6 +3,10 @@ VigIA — Full changelog
 For each release, see the entries below. The latest version is always at the top.
 The current release notes also live in readme.txt under "== Changelog ==".
 
+= 2.8.7 =
+* Improved: 20 more AI crawlers are recognized, the ones Visibility can block in robots.txt from its 3.4.1 that VigIA did not know, among them KimiBot, MistralAI-Training, ElevenlabsCrawler, QwenBot and ExaSearchBot. Their visits show up in the statistics, and the compliance report can tell when one that is blocked still visits.
+* Fix: The robots.txt compliance report listed Omgilibot, cohere-training-data-crawler and meta-externalagent as compliant even when they kept visiting, because VigIA logs their visits under another name or with other capitals.
+
 = 2.8.6 =
 * Fix: Characters whose UTF-8 encoding ends in the byte 0x85 (Polish ą, Cyrillic х, Arabic م, many Japanese characters, emoji such as ✅) were split in the llms.txt descriptions, in the description of the Markdown pages and in their inline code, which then were not valid UTF-8.
 

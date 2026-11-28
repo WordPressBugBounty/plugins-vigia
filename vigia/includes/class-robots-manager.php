@@ -1067,6 +1067,20 @@ class VigIA_Robots_Manager {
         // Get recent visits from disallowed crawlers.
         $disallowed = $rules['disallow'];
 
+        // A visit is logged under the detector's name for the crawler, which is
+        // not always the robots.txt name: `Omgilibot` is logged as Omgili,
+        // `cohere-training-data-crawler` as Cohere Training Crawler, and the case
+        // can differ (`meta-externalagent`). Each robots.txt name is looked up the
+        // way a User-Agent carrying it would be named (2.8.7); until then those
+        // crawlers were always listed as compliant.
+        $names = array();
+        foreach ( $disallowed as $token ) {
+            $token           = (string) $token;
+            $detected        = VigIA_Crawler_Detector::detect( $token );
+            $names[ $token ] = $detected ? $detected['name'] : $token;
+        }
+        $query_names = array_values( array_unique( $names ) );
+
         // Check database for visits from disallowed crawlers.
         global $wpdb;
 
@@ -1076,15 +1090,15 @@ class VigIA_Robots_Manager {
         // three sniffs were switched off around it, without a word on why).
 
         // Cache key for this query.
-        $cache_key = 'vigia_compliance_' . md5( implode( '_', $disallowed ) );
+        $cache_key = 'vigia_compliance_' . md5( implode( '_', $query_names ) );
         $results   = wp_cache_get( $cache_key, 'vigia' );
 
         if ( false === $results ) {
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Plugin table, no API for it; cached for an hour right below.
             $results = $wpdb->get_results(
                 $wpdb->prepare(
-                    "SELECT crawler_name, COUNT(*) as visit_count, MAX(visit_date) as last_visit FROM {$wpdb->prefix}vigia_visits WHERE crawler_name IN (" . implode( ',', array_fill( 0, count( $disallowed ), '%s' ) ) . ') AND visit_date > DATE_SUB(NOW(), INTERVAL 30 DAY) GROUP BY crawler_name',
-                    $disallowed
+                    "SELECT crawler_name, COUNT(*) as visit_count, MAX(visit_date) as last_visit FROM {$wpdb->prefix}vigia_visits WHERE crawler_name IN (" . implode( ',', array_fill( 0, count( $query_names ), '%s' ) ) . ') AND visit_date > DATE_SUB(NOW(), INTERVAL 30 DAY) GROUP BY crawler_name',
+                    $query_names
                 ),
                 ARRAY_A
             );
@@ -1102,8 +1116,15 @@ class VigIA_Robots_Manager {
             }
         }
 
-        // Compliant are those in disallow list but not in results.
-        $compliant = array_diff( $disallowed, array_keys( $non_compliant ) );
+        // Compliant are those in disallow list but not in results, compared
+        // without case, as the database compares them.
+        $seen      = array_map( 'strtolower', array_keys( $non_compliant ) );
+        $compliant = array();
+        foreach ( $names as $token => $name ) {
+            if ( ! in_array( strtolower( $name ), $seen, true ) ) {
+                $compliant[] = $token;
+            }
+        }
 
         return array(
             'compliant'     => array_values( $compliant ),

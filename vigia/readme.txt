@@ -4,7 +4,7 @@ Tags: ai, analytics, gpt, claude, llms
 Requires at least: 6.9
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 2.8.6
+Stable tag: 2.8.7
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -442,6 +442,12 @@ JSON-LD (JavaScript Object Notation for Linked Data) is structured data that hel
 
 == Changelog ==
 
+= 2.8.7 =
+VigIA recognizes the AI crawlers Visibility can block from its 3.4.1, and the robots.txt compliance report no longer counts three of them as compliant while they keep visiting.
+
+* Improved: 20 more AI crawlers are recognized, the ones Visibility can block in robots.txt from its 3.4.1 that VigIA did not know, among them KimiBot, MistralAI-Training, ElevenlabsCrawler, QwenBot and ExaSearchBot. Their visits show up in the statistics, and the compliance report can tell when one that is blocked still visits.
+* Fix: The robots.txt compliance report listed Omgilibot, cohere-training-data-crawler and meta-externalagent as compliant even when they kept visiting, because VigIA logs their visits under another name or with other capitals.
+
 = 2.8.6 =
 Polish, Cyrillic, Arabic, Japanese and emoji characters stay whole in the llms.txt descriptions and in the Markdown version of a page.
 
@@ -503,8 +509,8 @@ For older changelog entries, please check the [changelog.txt](https://plugins.sv
 
 == Upgrade Notice ==
 
-= 2.8.6 =
-Polish, Cyrillic, Arabic, Japanese and emoji characters stay whole in the llms.txt descriptions and in the Markdown version of a page.
+= 2.8.7 =
+VigIA recognizes the AI crawlers Visibility can block from its 3.4.1, and the robots.txt compliance report no longer counts three of them as compliant while they keep visiting.
 
 == Support ==
 
