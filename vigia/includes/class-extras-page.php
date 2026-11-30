@@ -164,7 +164,8 @@ class VigIA_Extras_Page {
      * Markdown, JSON-LD) without removing them, so a site without Visibility still
      * sees them in full. The robots tab is excluded on purpose: VigIA keeps the
      * compliance monitor and 403 blocking there, and only its rule editor reads
-     * from Visibility.
+     * from Visibility. The JSON-LD tab is not in it while AI Discovery has
+     * something to do, and only its identity settings are disabled then (2.8.8).
      *
      * @return array<string,string>
      */
@@ -182,6 +183,9 @@ class VigIA_Extras_Page {
             if ( VigIA_Sibling_Visibility::should_defer( $signal ) ) {
                 $ceded[ $tab_id ] = $signal;
             }
+        }
+        if ( isset( $ceded['jsonld'] ) && VigIA_JsonLD_Generator::ai_discovery_is_live() ) {
+            unset( $ceded['jsonld'] );
         }
         return $ceded;
     }
@@ -1438,6 +1442,18 @@ class VigIA_Extras_Page {
         $ai_features = VigIA_JsonLD_Generator::get_ai_discovery_features();
         $pages       = VigIA_JsonLD_Generator::get_pages_for_selector();
         $preview     = VigIA_JsonLD_Generator::get_preview();
+
+        // With the identity ceded, its settings do nothing but AI Discovery may
+        // still (2.8.8): the whole tab is only disabled when neither does.
+        $identity_ceded = VigIA_Sibling_Visibility::should_defer( 'identity' );
+        $identity_only  = $identity_ceded && VigIA_JsonLD_Generator::ai_discovery_is_live();
+        $llms_ceded     = VigIA_Sibling_Visibility::should_defer( 'llms' );
+        $markdown_ceded = VigIA_Sibling_Visibility::should_defer( 'markdown' );
+
+        $identity_detail = __( 'Manage your Site Identity schema (Organization/Person and WebSite) from Visibility.', 'vigia' );
+        if ( $identity_only ) {
+            $identity_detail .= ' ' . __( 'AI Discovery stays here: its pointers to what VigIA serves itself go into the WebSite node that Visibility prints.', 'vigia' );
+        }
         ?>
 
         <div class="vigia-extras-section vigia-jsonld-generator">
@@ -1452,7 +1468,7 @@ class VigIA_Extras_Page {
             <?php
             self::render_visibility_signal_notice(
                 'identity',
-                __( 'Manage your Site Identity schema (Organization/Person and WebSite) from Visibility.', 'vigia' ),
+                $identity_detail,
                 __( 'your Site Identity schema', 'vigia' )
             );
             ?>
@@ -1461,8 +1477,7 @@ class VigIA_Extras_Page {
             // The WebSite alone is Visibility's (from Visibility 3.2.4), and the
             // tab stays in VigIA's hands: say what moved, once, and only what
             // the sections switched on here make true.
-            $website_ceded = VigIA_JsonLD_Generator::website_ceded()
-                && ! ( class_exists( 'VigIA_Sibling_Visibility' ) && VigIA_Sibling_Visibility::should_defer( 'identity' ) );
+            $website_ceded = VigIA_JsonLD_Generator::website_ceded() && ! $identity_ceded;
             if ( $website_ceded && ( $settings['site_identity_enabled'] || $settings['ai_discovery_enabled'] ) ) :
                 ?>
             <div class="vigia-notice vigia-notice-info vigia-visibility-coexistence">
@@ -1488,7 +1503,7 @@ class VigIA_Extras_Page {
             </div>
             <?php endif; ?>
 
-            <?php if ( $conflicts && ! ( class_exists( 'VigIA_Sibling_Visibility' ) && VigIA_Sibling_Visibility::should_defer( 'identity' ) ) ) : ?>
+            <?php if ( $conflicts && ! $identity_ceded ) : ?>
             <div class="vigia-notice vigia-notice-warning vigia-jsonld-conflict">
                 <p>
                     <span class="dashicons dashicons-warning"></span>
@@ -1506,6 +1521,9 @@ class VigIA_Extras_Page {
             </div>
             <?php endif; ?>
 
+            <?php if ( $identity_only ) : ?>
+            <fieldset class="vigia-ceded-fieldset" disabled>
+            <?php endif; ?>
             <!-- Site Identity section -->
             <div class="vigia-jsonld-section">
                 <h3>
@@ -1605,6 +1623,10 @@ class VigIA_Extras_Page {
                 </div>
             </div>
 
+            <?php if ( $identity_only ) : ?>
+            </fieldset>
+            <?php endif; ?>
+
             <hr class="vigia-section-divider">
 
             <!-- AI Discovery section -->
@@ -1630,7 +1652,9 @@ class VigIA_Extras_Page {
                                             <?php checked( $settings['ai_discovery_llms'] ); ?>
                                             <?php disabled( ! $ai_features['llms_txt'] ); ?>>
                                         <?php esc_html_e( 'llms.txt', 'vigia' ); ?>
-                                        <?php if ( ! $ai_features['llms_txt'] ) : ?>
+                                        <?php if ( $llms_ceded ) : ?>
+                                            <span class="vigia-feature-status"><?php esc_html_e( '(managed by Visibility)', 'vigia' ); ?></span>
+                                        <?php elseif ( ! $ai_features['llms_txt'] ) : ?>
                                             <span class="vigia-feature-status"><?php esc_html_e( '(file not generated yet)', 'vigia' ); ?></span>
                                         <?php endif; ?>
                                     </label>
@@ -1640,7 +1664,9 @@ class VigIA_Extras_Page {
                                             <?php checked( $settings['ai_discovery_llms_full'] ); ?>
                                             <?php disabled( ! $ai_features['llms_full_txt'] ); ?>>
                                         <?php esc_html_e( 'llms-full.txt', 'vigia' ); ?>
-                                        <?php if ( ! $ai_features['llms_full_txt'] ) : ?>
+                                        <?php if ( $llms_ceded ) : ?>
+                                            <span class="vigia-feature-status"><?php esc_html_e( '(managed by Visibility)', 'vigia' ); ?></span>
+                                        <?php elseif ( ! $ai_features['llms_full_txt'] ) : ?>
                                             <span class="vigia-feature-status"><?php esc_html_e( '(file not generated yet)', 'vigia' ); ?></span>
                                         <?php endif; ?>
                                     </label>
@@ -1650,7 +1676,9 @@ class VigIA_Extras_Page {
                                             <?php checked( $settings['ai_discovery_markdown'] ); ?>
                                             <?php disabled( ! $ai_features['markdown'] ); ?>>
                                         <?php esc_html_e( 'Markdown for Agents endpoints', 'vigia' ); ?>
-                                        <?php if ( ! $ai_features['markdown'] ) : ?>
+                                        <?php if ( $markdown_ceded ) : ?>
+                                            <span class="vigia-feature-status"><?php esc_html_e( '(managed by Visibility)', 'vigia' ); ?></span>
+                                        <?php elseif ( ! $ai_features['markdown'] ) : ?>
                                             <span class="vigia-feature-status"><?php esc_html_e( '(not enabled)', 'vigia' ); ?></span>
                                         <?php endif; ?>
                                     </label>
@@ -1670,6 +1698,9 @@ class VigIA_Extras_Page {
             <?php
             $output_visible = $settings['site_identity_enabled'] || $settings['ai_discovery_enabled'];
             ?>
+            <?php if ( $identity_only ) : ?>
+            <fieldset class="vigia-ceded-fieldset" disabled>
+            <?php endif; ?>
             <div class="vigia-jsonld-section" id="vigia-jsonld-output-section" style="<?php echo $output_visible ? '' : 'display:none;'; ?>">
                 <h3><?php esc_html_e( 'Output page', 'vigia' ); ?></h3>
                 <p class="description">
@@ -1686,6 +1717,9 @@ class VigIA_Extras_Page {
                     <?php endforeach; ?>
                 </select>
             </div>
+            <?php if ( $identity_only ) : ?>
+            </fieldset>
+            <?php endif; ?>
 
             <!-- Actions -->
             <div class="vigia-jsonld-actions">
@@ -1710,10 +1744,14 @@ class VigIA_Extras_Page {
                         <?php esc_html_e( 'This is a live preview of the JSON-LD that will be injected. Changes update in real time as you modify the settings above.', 'vigia' ); ?>
                     </p>
                     <pre id="vigia-jsonld-preview" class="vigia-jsonld-preview-code"><?php echo esc_html( $preview ); ?></pre>
-                    <p class="description" id="vigia-jsonld-preview-empty" style="<?php echo ! empty( $preview ) || ( $website_ceded && $settings['ai_discovery_enabled'] ) ? 'display:none;' : ''; ?>">
+                    <p class="description" id="vigia-jsonld-preview-empty" style="<?php echo ! empty( $preview ) || $identity_ceded || ( $website_ceded && $settings['ai_discovery_enabled'] ) ? 'display:none;' : ''; ?>">
                         <?php esc_html_e( 'Enable at least one section above to see the preview.', 'vigia' ); ?>
                     </p>
-                    <?php if ( $website_ceded ) : ?>
+                    <?php if ( $identity_ceded ) : ?>
+                    <p class="description" id="vigia-jsonld-preview-ceded">
+                        <?php esc_html_e( 'VigIA prints nothing here: Visibility manages your Site Identity schema.', 'vigia' ); ?>
+                    </p>
+                    <?php elseif ( $website_ceded ) : ?>
                     <p class="description" id="vigia-jsonld-preview-ceded" style="<?php echo ! empty( $preview ) || ! $settings['ai_discovery_enabled'] ? 'display:none;' : ''; ?>">
                         <?php esc_html_e( 'VigIA prints nothing here: Visibility prints the WebSite node, and the AI Discovery pointers to what VigIA serves itself are added to it.', 'vigia' ); ?>
                     </p>
@@ -1724,10 +1762,11 @@ class VigIA_Extras_Page {
             <?php
             // Hidden data for JS preview builder.
             $preview_data = array(
-                'siteUrl'      => untrailingslashit( home_url() ),
-                'siteName'     => vigia_get_site_name(),
-                'aiFeatures'   => $ai_features,
-                'websiteCeded' => $website_ceded,
+                'siteUrl'       => untrailingslashit( home_url() ),
+                'siteName'      => vigia_get_site_name(),
+                'aiFeatures'    => $ai_features,
+                'identityCeded' => $identity_ceded,
+                'websiteCeded'  => $website_ceded,
             );
             ?>
             <script type="text/javascript">

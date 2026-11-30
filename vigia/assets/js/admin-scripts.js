@@ -1169,6 +1169,11 @@ window.VigiaPaginator = (function($) {
 
     function filtersCacheKey(filters, page) {
         return [
+            // The dashboard period goes with every request too: without it here,
+            // changing it kept showing the page cached for the previous one
+            currentDays,
+            customDateFrom || '',
+            customDateTo || '',
             (filters.crawlers || []).slice().sort().join('|'),
             filters.category || '',
             filters.content_type || '',
@@ -1937,6 +1942,14 @@ window.VigiaPaginator = (function($) {
         // Disallow option
         if (blockedRobots) {
             html += '<span class="vigia-menu-disabled"><span class="dashicons dashicons-yes"></span>' + vigiaData.strings.disallowed + '</span>';
+        } else if (vigiaData.robotsUrl) {
+            // Visibility manages these rules: a rule added here would not be saved
+            html += '<a href="' + escapeHtml(vigiaData.robotsUrl) + '" title="' + escapeHtml(vigiaData.robotsLocked) + '">' +
+                    '<span class="dashicons dashicons-external"></span>' + escapeHtml(vigiaData.strings.disallowInSibling) + '</a>';
+        } else if (vigiaData.robotsLocked) {
+            // Only a network administrator may change them
+            html += '<span class="vigia-menu-disabled vigia-menu-locked" title="' + escapeHtml(vigiaData.robotsLocked) + '">' +
+                    '<span class="dashicons dashicons-lock"></span>' + vigiaData.strings.addDisallow + '</span>';
         } else {
             html += '<button type="button" class="vigia-action-disallow" data-crawler="' + safeName + '">' +
                     '<span class="dashicons dashicons-admin-site-alt3"></span>' + vigiaData.strings.addDisallow + '</button>';

@@ -31,6 +31,7 @@ if ( ! empty( $vigia_settings['delete_on_uninstall'] ) ) {
     delete_option( 'vigia_blocked_crawlers' );
     delete_option( 'vigia_blocked_items' );
     delete_option( 'vigia_robots_rules' );
+    delete_option( 'vigia_robots_ceded' );
     delete_option( 'vigia_email_settings' );
     delete_option( 'vigia_llms_settings' );
     delete_option( 'vigia_markdown_settings' );

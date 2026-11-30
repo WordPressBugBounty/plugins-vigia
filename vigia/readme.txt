@@ -2,9 +2,9 @@
 Contributors: fernandot, ayudawp
 Tags: ai, analytics, gpt, claude, llms
 Requires at least: 6.9
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 2.8.7
+Stable tag: 2.8.8
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -442,6 +442,23 @@ JSON-LD (JavaScript Object Notation for Linked Data) is structured data that hel
 
 == Changelog ==
 
+= 2.8.8 =
+VigIA keeps its robots.txt rules unless Visibility blocks AI crawlers, so rules set aside until now may be back: review them in VigIA Extras. Adding a rule no longer reports success when nothing was saved, and the AI score points to Visibility for what it manages.
+
+* Improved: With Visibility active, the AI Visibility Score sends you to Visibility to turn on llms.txt, llms-full.txt, Markdown for agents or Site Identity, as the Extras tabs already did. Until now it asked you to set them up in VigIA, also when Visibility was already generating them and that tab was disabled. Its note lists what Visibility generates and what neither plugin does, instead of always saying you have the complete stack.
+* Improved: The score recognizes who is behind the site whatever its type (a person, a local business, an online store), not only a plain Organization, and counts the SearchAction, which goes inside the WebSite node and could never be found. The score of a homepage can go up.
+* Improved: Where Visibility manages the robots.txt rules, the menu of each visit in Recent activity links to Visibility instead of offering to add a rule, and the MCP abilities that add or remove rules say why they cannot.
+* Fix: With the robots.txt rules managed by Visibility, adding a Disallow from Recent activity said the crawler was blocked and saved nothing. The same menu did not see that some crawlers were already blocked, such as Meta-ExternalAgent and Omgili, whose name in robots.txt is not the one their visits are logged with.
+* Fix: Anything written in the Additional directives of Visibility, even a Sitemap line, made VigIA take its own rules out of robots.txt, and nobody blocked those crawlers. VigIA now hands the rules over only when Visibility has Block AI crawlers on with at least one crawler selected. Behaviour change: if you use those directives without that block, the rules you had in VigIA are back in robots.txt. Review them in VigIA > Extras.
+* Fix: When Visibility stopped managing the rules, the ones in VigIA did not go back into a physical robots.txt. They do now, also when you update a site where Visibility is active but no longer manages them. If you remove that block by hand, it stays out until you change a rule in VigIA, and a robots.txt with nothing to change is left untouched.
+* Fix: On a multisite network with subdomains or mapped domains and a physical robots.txt, which Visibility does not write there, turning on its block on the main site removed the rules of VigIA from the file every site serves. An administrator of the main site without network rights could cause it, and could also have a physical llms.txt removed from the network root by turning on the one of Visibility. VigIA now keeps its rules in that robots.txt, and only a network administrator can have its llms.txt removed from the root.
+* Fix: Any crawler named in the Additional directives of Visibility counted as blocked, even with an Allow, a Crawl-delay or a single folder, and the compliance report and the email alerts could accuse it of ignoring robots.txt. Only the ones kept out of the whole site count now.
+* Fix: The score reads robots.txt by groups, as crawlers do. The crawlers that Visibility blocks, which share one group, came out as allowed and got all the points. The score of a site that blocks them goes down.
+* Fix: In the JSON-LD tab, with Site Identity managed by Visibility, AI Discovery could not be changed even though its pointers were still added to the WebSite node of Visibility, and the preview showed an entity that VigIA does not print. With the .md addresses off, VigIA no longer announces them in its own WebSite node.
+* Fix: A Disallow for Cohere Training Crawler used that name in robots.txt, which no crawler looks for. It is now written as cohere-training-data-crawler.
+* Fix: Changing the period of the dashboard did not refresh Recent activity, which kept showing the visits of the previous one.
+* Fix: With the rules managed by Visibility and llms.txt served by VigIA, the virtual robots.txt lost its reference to llms.txt. The score also said the llms.txt generator was set up when it never had been, and recommended the JSON-LD of VigIA for content pages, where it is not printed.
+
 = 2.8.7 =
 VigIA recognizes the AI crawlers Visibility can block from its 3.4.1, and the robots.txt compliance report no longer counts three of them as compliant while they keep visiting.
 
@@ -509,8 +526,8 @@ For older changelog entries, please check the [changelog.txt](https://plugins.sv
 
 == Upgrade Notice ==
 
-= 2.8.7 =
-VigIA recognizes the AI crawlers Visibility can block from its 3.4.1, and the robots.txt compliance report no longer counts three of them as compliant while they keep visiting.
+= 2.8.8 =
+VigIA keeps its robots.txt rules unless Visibility blocks AI crawlers, so rules set aside until now may be back: review them in VigIA Extras. Adding a rule no longer reports success when nothing was saved, and the AI score points to Visibility for what it manages.
 
 == Support ==
 

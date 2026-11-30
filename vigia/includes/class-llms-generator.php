@@ -2869,6 +2869,14 @@ class VigIA_LLMS_Generator {
         self::delete_file( 'llms.txt', 'stored' );
         self::delete_file( 'llms-full.txt', 'stored' );
 
+        // What is at the network root is not this user's to delete, and the
+        // settings below would not be saved either, so all this was repeated on
+        // every admin page they opened (2.8.8). A network administrator's next
+        // visit, or the next scheduled rebuild, finishes it.
+        if ( self::root_llms_locked() ) {
+            return;
+        }
+
         if ( self::root_file_belongs_to_visibility() ) {
             return; // Visibility manages the physical file; never delete it.
         }

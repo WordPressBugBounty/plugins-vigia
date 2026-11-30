@@ -60,7 +60,7 @@ class VigIA_Admin_Page {
         $custom_crawlers     = VigIA_Settings::get_custom_crawlers();
         $crawlers_collapsed  = ! empty( $settings['crawlers_box_collapsed'] );
         $blocked_crawlers    = VigIA_Blocker::get_blocked_crawlers();
-        $robots_rules        = VigIA_Robots_Manager::get_ai_rules();
+        $robots_disallow     = VigIA_Robots_Manager::get_served_disallow_names();
         $index_status        = VigIA_Database::get_index_status();
 
         // Get blocked crawler names for quick lookup.
@@ -544,7 +544,7 @@ class VigIA_Admin_Page {
         <!-- Hidden data for JS -->
         <script type="text/javascript">
             var vigiaBlockedCrawlers = <?php echo wp_json_encode( $blocked_names ); ?>;
-            var vigiaRobotsDisallow = <?php echo wp_json_encode( $robots_rules['disallow'] ); ?>;
+            var vigiaRobotsDisallow = <?php echo wp_json_encode( $robots_disallow ); ?>;
         </script>
         <?php
     }

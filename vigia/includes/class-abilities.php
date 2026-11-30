@@ -1066,11 +1066,13 @@ class VigIA_Abilities {
 			);
 		}
 
-		// The network's robots.txt is not this user's to change (2.8.3).
-		if ( VigIA_Robots_Manager::root_robots_locked() ) {
+		// Visibility manages the rules (2.8.8), or the network's robots.txt is not
+		// this user's to change (2.8.3): the answer says which.
+		$locked = VigIA_Robots_Manager::rules_locked_message();
+		if ( '' !== $locked ) {
 			return array(
 				'success' => false,
-				'message' => VigIA_Robots_Manager::root_robots_locked_message(),
+				'message' => $locked,
 			);
 		}
 
@@ -1169,11 +1171,12 @@ class VigIA_Abilities {
 			);
 		}
 
-		// The network's robots.txt is not this user's to change (2.8.3).
-		if ( VigIA_Robots_Manager::root_robots_locked() ) {
+		// Same as in execute_add_robots_disallow().
+		$locked = VigIA_Robots_Manager::rules_locked_message();
+		if ( '' !== $locked ) {
 			return array(
 				'success' => false,
-				'message' => VigIA_Robots_Manager::root_robots_locked_message(),
+				'message' => $locked,
 			);
 		}
 

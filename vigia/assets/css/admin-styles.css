@@ -1752,8 +1752,10 @@
     display: block;
 }
 
-.vigia-block-menu button {
+.vigia-block-menu button,
+.vigia-block-menu a {
     display: block;
+    box-sizing: border-box;
     width: 100%;
     padding: 8px 12px;
     border: none;
@@ -1762,18 +1764,22 @@
     cursor: pointer;
     font-size: 12px;
     color: #1d2327;
+    text-decoration: none;
     transition: background-color 0.15s;
 }
 
-.vigia-block-menu button:hover {
+.vigia-block-menu button:hover,
+.vigia-block-menu a:hover {
     background-color: #f0f0f1;
 }
 
-.vigia-block-menu button:not(:last-child) {
+.vigia-block-menu button:not(:last-child),
+.vigia-block-menu a:not(:last-child) {
     border-bottom: 1px solid #f0f0f1;
 }
 
-.vigia-block-menu button .dashicons {
+.vigia-block-menu button .dashicons,
+.vigia-block-menu a .dashicons {
     font-size: 14px;
     width: 14px;
     height: 14px;
@@ -1827,6 +1833,11 @@
     vertical-align: middle;
     margin-right: 6px;
     color: #00a32a;
+}
+
+/* Not a rule that is there, but one that cannot be added */
+.vigia-menu-locked .dashicons {
+    color: #646970;
 }
 
 /* ==========================================================================

@@ -3,7 +3,7 @@
  * Plugin Name: VigIA - AI Visibility, Analytics & Control
  * Plugin URI: https://servicios.ayudawp.com
  * Description: Monitor, control, and optimize how AI systems interact with your WordPress site. Track 60+ AI crawlers, manage access via robots.txt, and boost your AI visibility with llms.txt, JSON-LD, Markdown for Agents, and AI Visibility Score.
- * Version: 2.8.7
+ * Version: 2.8.8
  * Author: Fernando Tellado
  * Author URI: https://ayudawp.com
  * License: GPL v2 or later
@@ -21,7 +21,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 // Plugin constants.
-define( 'VIGIA_VERSION', '2.8.7' );
+define( 'VIGIA_VERSION', '2.8.8' );
 define( 'VIGIA_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'VIGIA_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'VIGIA_PLUGIN_BASENAME', plugin_basename( __FILE__ ) );
@@ -387,7 +387,8 @@ final class VigIA {
      * shadow Visibility's virtual output. The runtime emitters already bail via
      * VigIA_Sibling_Visibility::should_defer(); this is the on-disk cleanup that
      * the bail alone cannot do. Both helpers are idempotent and only touch disk
-     * when there is actually something of VigIA's to remove.
+     * when there is actually something of VigIA's to remove, or to put back once
+     * the robots.txt rules are no longer ceded.
      */
     public function reconcile_visibility_cession() {
         // Touches the filesystem (removes VigIA's own llms.txt / robots block),
@@ -401,9 +402,8 @@ final class VigIA {
             VigIA_LLMS_Generator::cleanup_for_cession();
         }
 
-        if ( VigIA_Sibling_Visibility::should_defer( 'robots' ) ) {
-            VigIA_Robots_Manager::cleanup_for_cession();
-        }
+        // Both ways: it also puts our rules back when the cession ends.
+        VigIA_Robots_Manager::reconcile_cession();
     }
 
     /**
@@ -449,6 +449,10 @@ final class VigIA {
         if ( null === get_option( VigIA_MCP_Server::OPTION_ENABLED, null ) ) {
             VigIA_MCP_Server::decide_first_value( $stored );
         }
+
+        // Whether the robots.txt rules count as ceded so far (2.8.8), for
+        // reconcile_visibility_cession() to notice when they stop being.
+        VigIA_Robots_Manager::decide_first_cession_state( $stored );
 
         // Repair a physical robots.txt whose markers another plugin glued to the
         // line above. It does not heal on its own: the glued marker used to be
@@ -641,7 +645,7 @@ final class VigIA {
         foreach ( $ip_blocks as $block ) {
             $blocked_ips[] = $block['pattern'];
         }
-        $robots_disallow = VigIA_Robots_Manager::get_ai_rules()['disallow'];
+        $robots_disallow = VigIA_Robots_Manager::get_served_disallow_names();
 
         wp_localize_script(
             'vigia-admin',
@@ -655,6 +659,10 @@ final class VigIA {
                 'extrasUrl'  => admin_url( 'admin.php?page=vigia-extras' ),
                 'siteUrl'    => untrailingslashit( home_url() ),
                 'aissActive' => class_exists( 'AyudaWP_AISS_Database' ) ? '1' : '0',
+                // Why a robots.txt rule cannot be added from here, if it cannot,
+                // and where it can when that is Visibility (2.8.8).
+                'robotsLocked' => VigIA_Robots_Manager::rules_locked_message(),
+                'robotsUrl'    => VigIA_Sibling_Visibility::should_defer( 'robots' ) ? VigIA_Sibling_Visibility::settings_url() : '',
                 // Category colours and labels for the crawler chips of the "Most
                 // crawled pages" breakdown, which groups them by category.
                 'categoryColors' => VigIA_Crawler_Detector::get_category_colors(),
@@ -687,6 +695,11 @@ final class VigIA {
                     'trendBefore'         => __( 'Before: %1$s → Now: %2$s', 'vigia' ),
                     // Blocking action labels.
                     'addDisallow'         => __( 'Disallow', 'vigia' ),
+                    'disallowInSibling'   => sprintf(
+                        /* translators: %s: Visibility plugin name. */
+                        __( 'Disallow in %s', 'vigia' ),
+                        VigIA_Sibling_Visibility::name()
+                    ),
                     'blockUA'             => __( 'Block User-Agent', 'vigia' ),
                     'blockIP'             => __( 'Block IP address', 'vigia' ),
                     // Block status labels.
@@ -1096,14 +1109,19 @@ final class VigIA {
 
         // Handle robots.txt disallow (backwards compatible).
         if ( 'robots' === $method || 'disallow' === $block_type ) {
-            if ( VigIA_Robots_Manager::root_robots_locked() ) {
-                wp_send_json_error( VigIA_Robots_Manager::root_robots_locked_message() );
+            $locked = VigIA_Robots_Manager::rules_locked_message();
+            if ( '' !== $locked ) {
+                wp_send_json_error( $locked );
             }
             $crawler_name = isset( $_POST['crawler_name'] ) ? sanitize_text_field( wp_unslash( $_POST['crawler_name'] ) ) : '';
             if ( empty( $crawler_name ) ) {
                 wp_send_json_error( __( 'Crawler name is required', 'vigia' ) );
             }
             VigIA_Robots_Manager::add_disallow( $crawler_name );
+
+            if ( ! VigIA_Robots_Manager::is_disallowed( $crawler_name ) ) {
+                wp_send_json_error( __( 'The robots.txt rule could not be saved.', 'vigia' ) );
+            }
 
             wp_send_json_success(
                 array(
@@ -1195,8 +1213,9 @@ final class VigIA {
         }
 
         if ( 'robots' === $method ) {
-            if ( VigIA_Robots_Manager::root_robots_locked() ) {
-                wp_send_json_error( VigIA_Robots_Manager::root_robots_locked_message() );
+            $locked = VigIA_Robots_Manager::rules_locked_message();
+            if ( '' !== $locked ) {
+                wp_send_json_error( $locked );
             }
             VigIA_Robots_Manager::remove_disallow( $crawler_name );
         } else {
@@ -1237,8 +1256,9 @@ final class VigIA {
             wp_send_json_error( __( 'Unauthorized', 'vigia' ) );
         }
 
-        if ( VigIA_Robots_Manager::root_robots_locked() ) {
-            wp_send_json_error( VigIA_Robots_Manager::root_robots_locked_message() );
+        $locked = VigIA_Robots_Manager::rules_locked_message();
+        if ( '' !== $locked ) {
+            wp_send_json_error( $locked );
         }
 
         $crawler_name = isset( $_POST['crawler_name'] ) ? sanitize_text_field( wp_unslash( $_POST['crawler_name'] ) ) : '';
@@ -1248,10 +1268,18 @@ final class VigIA {
             wp_send_json_error( __( 'Crawler name is required', 'vigia' ) );
         }
 
+        // What they return does not tell whether the rule is there: it is also
+        // false for one that already was.
         if ( 'allow' === $action_type ) {
             VigIA_Robots_Manager::add_allow( $crawler_name );
+            $saved = VigIA_Robots_Manager::is_allowed( $crawler_name );
         } else {
             VigIA_Robots_Manager::add_disallow( $crawler_name );
+            $saved = VigIA_Robots_Manager::is_disallowed( $crawler_name );
+        }
+
+        if ( ! $saved ) {
+            wp_send_json_error( __( 'The robots.txt rule could not be saved.', 'vigia' ) );
         }
 
         wp_send_json_success(
@@ -1272,8 +1300,9 @@ final class VigIA {
             wp_send_json_error( __( 'Unauthorized', 'vigia' ) );
         }
 
-        if ( VigIA_Robots_Manager::root_robots_locked() ) {
-            wp_send_json_error( VigIA_Robots_Manager::root_robots_locked_message() );
+        $locked = VigIA_Robots_Manager::rules_locked_message();
+        if ( '' !== $locked ) {
+            wp_send_json_error( $locked );
         }
 
         $crawler_name = isset( $_POST['crawler_name'] ) ? sanitize_text_field( wp_unslash( $_POST['crawler_name'] ) ) : '';

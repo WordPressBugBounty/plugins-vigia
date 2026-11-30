@@ -49,6 +49,24 @@ class VigIA_Robots_Manager {
     const LLMS_LEGACY_END   = '# End VigIA LLMs.txt references';
 
     /**
+     * Whether the robots.txt rules were ceded to Visibility the last time an
+     * admin page looked: '1' or '0', always there and autoloaded. It is how the
+     * end of a cession is noticed. See reconcile_cession().
+     *
+     * @since 2.8.8
+     */
+    const CESSION_OPTION = 'vigia_robots_ceded';
+
+    /**
+     * The paths of a rule that are about every page of the site and not about
+     * some of them, with their repeated `*` already reduced to one. `/$` is not
+     * one of them: it is the home page alone.
+     *
+     * @since 2.8.8
+     */
+    const WHOLE_SITE_PATHS = array( '/', '*', '/*', '*$', '/*$', '*/', '*/*' );
+
+    /**
      * Initialize robots manager hooks
      */
     public static function init() {
@@ -71,22 +89,53 @@ class VigIA_Robots_Manager {
         // manages them: don't append our block (it owns the robots-for-AI
         // editor). VigIA keeps its real enforcement, the PHP/403 blocker, which
         // is a separate subsystem untouched by this. See VigIA_Sibling_Visibility.
-        if ( self::is_ceded_to_visibility() ) {
+        //
+        // The llms.txt reference goes with whoever serves llms.txt, not with
+        // whoever writes the rules: with the rules ceded and llms.txt ours, it
+        // was in the physical file and missing here (2.8.8).
+        $ceded    = self::is_ceded_to_visibility();
+        $add_llms = self::references_llms();
+
+        if ( $ceded && ! $add_llms ) {
             return $output;
         }
 
-        // Normalize: ensure existing content ends with exactly one newline
-        // to prevent our sections from merging with previous content.
-        $output = rtrim( $output ) . "\n";
+        $sections = '';
+        $rules    = $ceded ? array() : self::get_ai_rules();
 
-        $rules = self::get_ai_rules();
-
-        // Add AI crawler rules section.
         if ( ! empty( $rules['disallow'] ) || ! empty( $rules['allow'] ) ) {
-            $output .= "\n" . self::build_ai_section( $rules );
+            $sections .= "\n" . self::build_ai_section( $rules );
         }
 
-        // Add LLMs.txt references if enabled AND files exist.
+        if ( $add_llms ) {
+            $sections .= "\n" . self::build_llms_section( true, false );
+        }
+
+        // Normalize: ensure existing content ends with exactly one newline
+        // to prevent our sections from merging with previous content, and the
+        // whole of it too, so plugins hooked after us don't merge with ours.
+        return self::normalize( rtrim( $output ) . "\n" . $sections );
+    }
+
+    /**
+     * Does the virtual robots.txt carry our reference to llms.txt?
+     *
+     * Only when it is enabled, there is a file to point at, and we are the ones
+     * serving it. Without that last test both siblings wrote their own line and
+     * robots.txt carried the same URL twice, once from each: the reference
+     * belongs to whoever serves llms.txt, the same rule the describedby relation
+     * follows. serves_llms() answers both: the file is this site's own, at the
+     * root or in its uploads folder, and it is the one answering at its address.
+     *
+     * @since 2.8.8 Taken out of filter_robots_txt().
+     *
+     * @return bool
+     */
+    private static function references_llms() {
+        if ( ! class_exists( 'VigIA_LLMS_Generator' ) || ! VigIA_LLMS_Generator::serves_llms() ) {
+            return false;
+        }
+
         // Use direct DB query to bypass object cache.
         global $wpdb;
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
@@ -102,25 +151,8 @@ class VigIA_Robots_Manager {
             $decoded       = is_serialized( $llms_option ) ? unserialize( $llms_option, array( 'allowed_classes' => false ) ) : $llms_option;
             $llms_settings = is_array( $decoded ) ? $decoded : array();
         }
-        
-        // Only add the reference when it is enabled, there is a file to point at,
-        // and we are the ones serving it. Without that last test both siblings
-        // wrote their own line and robots.txt carried the same URL twice, once
-        // from each: the reference belongs to whoever serves llms.txt, the same
-        // rule the describedby relation follows. serves_llms() answers both: the
-        // file is this site's own, at the root or in its uploads folder, and it
-        // is the one answering at its address.
-        $has_llms_ref = ! empty( $llms_settings['robots_llms'] )
-            && class_exists( 'VigIA_LLMS_Generator' )
-            && VigIA_LLMS_Generator::serves_llms();
 
-        if ( $has_llms_ref ) {
-            $output .= "\n" . self::build_llms_section( $has_llms_ref, false );
-        }
-
-        // Normalize output: ensure it ends with exactly one newline
-        // so plugins hooked after us don't merge with our content.
-        return self::normalize( $output );
+        return ! empty( $llms_settings['robots_llms'] );
     }
 
     /**
@@ -159,39 +191,298 @@ class VigIA_Robots_Manager {
     /**
      * The AI-crawler disallow list Visibility is serving, mapped to VigIA's rules
      * shape, so the compliance monitor checks against the rules actually in effect
-     * when VigIA has ceded the robots-for-AI editor. Read via Visibility's public
-     * helper when available, with a raw-settings fallback; any bot named in its
-     * custom robots lines is folded in too. Allow is always empty (Visibility's
-     * model is a disallow list).
+     * when VigIA has ceded the robots-for-AI editor. Its additional directives
+     * are counted in. Allow is always empty (Visibility's model is a disallow
+     * list).
      *
      * @return array{disallow:array<int,string>,allow:array<int,string>}
      */
     private static function visibility_ai_rules() {
-        $disallow = array();
-
-        if ( (bool) VigIA_Sibling_Visibility::setting( 'noindex', 'robots_block_ai', false ) ) {
-            if ( class_exists( 'Native_AEO_Pack_Settings' ) && method_exists( 'Native_AEO_Pack_Settings', 'get_robots_ai_agents' ) ) {
-                $disallow = (array) Native_AEO_Pack_Settings::get_robots_ai_agents();
-            } else {
-                $agents   = VigIA_Sibling_Visibility::setting( 'noindex', 'robots_ai_agents', array() );
-                $disallow = is_array( $agents ) ? $agents : array();
-            }
-        }
-
-        // Fold in any User-agent named in Visibility's custom robots lines.
-        $custom = (string) VigIA_Sibling_Visibility::setting( 'noindex', 'robots_custom', '' );
-        foreach ( preg_split( '/\r\n|\r|\n/', $custom ) as $line ) {
-            if ( preg_match( '/^\s*User-agent:\s*(.+?)\s*$/i', (string) $line, $matches ) && '*' !== $matches[1] ) {
-                $disallow[] = $matches[1];
-            }
-        }
-
-        $disallow = array_values( array_unique( array_filter( array_map( 'sanitize_text_field', $disallow ) ) ) );
-
-        return array(
-            'disallow' => $disallow,
+        $rules = array(
+            'disallow' => VigIA_Sibling_Visibility::robots_ai_agents(),
             'allow'    => array(),
         );
+
+        $rules['disallow'] = self::blocked_crawlers( $rules, VigIA_Sibling_Visibility::robots_custom_lines() );
+
+        return $rules;
+    }
+
+    /**
+     * The crawlers robots.txt keeps out of the whole site: ours, or Visibility's
+     * while the rules are ceded, with what Visibility's additional directives
+     * say about each one counted in.
+     *
+     * This is what the compliance monitor holds crawlers to, and what decides
+     * whether a screen still offers to add a rule. get_ai_rules() is the list
+     * that can be edited, which is not the same thing: the rules we do not cede
+     * live in the same file as Visibility's additional directives.
+     *
+     * @since 2.8.8
+     *
+     * @return array<int,string>
+     */
+    public static function get_served_disallow() {
+        $rules = self::get_ai_rules();
+
+        // Already counted in, in visibility_ai_rules().
+        if ( self::is_ceded_to_visibility() ) {
+            return array_values( $rules['disallow'] );
+        }
+
+        return self::blocked_crawlers( $rules, VigIA_Sibling_Visibility::robots_custom_lines() );
+    }
+
+    /**
+     * The same crawlers, also under the name their visits are logged with, for
+     * the screens that start from a visit.
+     *
+     * @since 2.8.8
+     *
+     * @return array<int,string>
+     */
+    public static function get_served_disallow_names() {
+        $names = array();
+
+        foreach ( self::get_served_disallow() as $crawler ) {
+            $names[] = (string) $crawler;
+            $names[] = self::logged_name( $crawler );
+        }
+
+        return array_values( array_unique( $names ) );
+    }
+
+    /**
+     * The name the visits of a crawler are logged with, from its name in
+     * robots.txt, which is not always the same: `Omgilibot` is logged as Omgili,
+     * `cohere-training-data-crawler` as Cohere Training Crawler, and the case can
+     * differ (`meta-externalagent`). It is the name the detector would give a
+     * User-Agent carrying it.
+     *
+     * @since 2.8.8 Taken out of get_compliance_data().
+     *
+     * @param string $crawler Crawler name in robots.txt.
+     * @return string
+     */
+    private static function logged_name( $crawler ) {
+        $detected = VigIA_Crawler_Detector::detect( (string) $crawler );
+
+        return $detected ? (string) $detected['name'] : (string) $crawler;
+    }
+
+    /**
+     * The crawlers a set of rules keeps out of the whole site, together with the
+     * lines Visibility prints next to them.
+     *
+     * Until 2.8.7 every crawler named in those lines counted as blocked, also
+     * with an `Allow: /`, with nothing but a Crawl-delay, or kept out of a single
+     * folder, and the compliance monitor and the email alerts reported it for
+     * ignoring a block that was not there.
+     *
+     * @since 2.8.8
+     *
+     * @param array  $rules  Rules with 'disallow' and 'allow' keys.
+     * @param string $custom Lines to count in.
+     * @return array<int,string>
+     */
+    private static function blocked_crawlers( $rules, $custom ) {
+        $disallow = array_values( array_unique( array_filter( array_map( 'sanitize_text_field', $rules['disallow'] ) ) ) );
+        $extra    = '' === $custom ? array() : self::parse_groups( $custom );
+
+        if ( array() === $extra ) {
+            return $disallow;
+        }
+
+        // By lowercase name, which is how crawlers read them, so one that is in
+        // both places is listed once and with the spelling of the rules.
+        $names = array();
+        foreach ( $disallow as $crawler ) {
+            $names[ self::agent_token( self::robots_token( $crawler ) ) ] = $crawler;
+        }
+        foreach ( $extra as $group ) {
+            $names += array_map( 'sanitize_text_field', $group['agents'] );
+        }
+        unset( $names['*'], $names[''] );
+
+        $groups  = array_merge( self::parse_groups( self::build_ai_section( $rules ) ), $extra );
+        $blocked = array();
+        foreach ( $names as $token => $crawler ) {
+            if ( 'blocked' === self::verdict( $groups, (string) $token ) ) {
+                $blocked[] = $crawler;
+            }
+        }
+
+        return $blocked;
+    }
+
+    /**
+     * Read the groups of a robots.txt the way RFC 9309 defines them.
+     *
+     * Consecutive User-agent lines share the rules that follow, and the first
+     * User-agent line after a rule starts another group. Comments, blank lines
+     * and directives other than Allow and Disallow neither close a group nor
+     * belong to it.
+     *
+     * @since 2.8.8
+     *
+     * @param string $content robots.txt content.
+     * @return array<int,array{agents:array<string,string>,rules:array<int,array{allow:bool,path:string}>}>
+     *         Each group with its crawlers, lowercase name => name as written,
+     *         and its rules.
+     */
+    public static function parse_groups( $content ) {
+        $groups = array();
+        $last   = -1;
+        $naming = false;
+
+        $content = (string) preg_replace( '/^\xEF\xBB\xBF/', '', (string) $content );
+
+        foreach ( explode( "\n", str_replace( array( "\r\n", "\r" ), "\n", $content ) ) as $line ) {
+            $line = trim( substr( $line, 0, strcspn( $line, '#' ) ) );
+
+            if ( ! preg_match( '/^(user-agent|allow|disallow)[ \t]*:[ \t]*(.*)$/i', $line, $matches ) ) {
+                continue;
+            }
+
+            $field = strtolower( $matches[1] );
+            $value = trim( $matches[2] );
+
+            if ( 'user-agent' === $field ) {
+                if ( ! $naming ) {
+                    $groups[] = array(
+                        'agents' => array(),
+                        'rules'  => array(),
+                    );
+                    ++$last;
+                    $naming = true;
+                }
+                $groups[ $last ]['agents'][ self::agent_token( $value ) ] = $value;
+                continue;
+            }
+
+            // A rule before any User-agent line belongs to nobody.
+            if ( $last >= 0 ) {
+                $naming                      = false;
+                $groups[ $last ]['rules'][] = array(
+                    'allow' => 'allow' === $field,
+                    'path'  => $value,
+                );
+            }
+        }
+
+        return $groups;
+    }
+
+    /**
+     * Whether some groups keep a crawler out of the whole site.
+     *
+     * The rules of every group that names the crawler are put together, the
+     * longest one that matches wins, and Allow wins a tie (RFC 9309, 2.2.2).
+     * Only the rules about the whole site are looked at: leaving a folder open
+     * in a blocked site, or closing one in an open site, changes neither. A
+     * crawler no group names obeys the ones for `*`, which the caller asks about
+     * by passing that name.
+     *
+     * @since 2.8.8
+     *
+     * @param array  $groups Groups, as parse_groups() returns them.
+     * @param string $agent  Crawler name in robots.txt, or '*'.
+     * @return string 'blocked', 'allowed', or '' when no group names it.
+     */
+    public static function verdict( $groups, $agent ) {
+        $agent = self::agent_token( $agent );
+        $rules = null;
+
+        foreach ( $groups as $group ) {
+            if ( isset( $group['agents'][ $agent ] ) ) {
+                $rules = array_merge( (array) $rules, $group['rules'] );
+            }
+        }
+
+        if ( null === $rules ) {
+            return '';
+        }
+
+        $longest = 0;
+        $allowed = true;
+        foreach ( $rules as $rule ) {
+            $path   = (string) preg_replace( '/\*+/', '*', $rule['path'] );
+            $length = strlen( $path );
+
+            // An empty path, which is not in the list, matches nothing.
+            if ( $length < $longest || ! in_array( $path, self::WHOLE_SITE_PATHS, true ) ) {
+                continue;
+            }
+
+            $allowed = $length > $longest ? $rule['allow'] : ( $allowed || $rule['allow'] );
+            $longest = $length;
+        }
+
+        return $allowed ? 'allowed' : 'blocked';
+    }
+
+    /**
+     * The form in which crawler names are compared: lowercase, without the
+     * version some people write after a slash.
+     *
+     * @since 2.8.8
+     *
+     * @param string $agent Value of a User-agent line, or a crawler name.
+     * @return string
+     */
+    private static function agent_token( $agent ) {
+        $agent = (string) $agent;
+
+        return strtolower( trim( substr( $agent, 0, strcspn( $agent, '/' ) ) ) );
+    }
+
+    /**
+     * The name of a crawler in robots.txt, from the one VigIA shows.
+     *
+     * They are the same except when ours has a space, which no name in robots.txt
+     * can have: a rule for `Cohere Training Crawler` blocked nobody, because the
+     * crawler looks for `cohere-training-data-crawler`. The text its User-Agent
+     * is recognised by is the name then, when it can be one.
+     *
+     * @since 2.8.8
+     *
+     * @param string $crawler Crawler name in VigIA.
+     * @return string
+     */
+    private static function robots_token( $crawler ) {
+        $crawler = (string) $crawler;
+
+        if ( false === strpos( $crawler, ' ' ) ) {
+            return $crawler;
+        }
+
+        foreach ( VigIA_Crawler_Detector::get_all_crawlers() as $pattern => $info ) {
+            if ( $crawler === $info['name'] && preg_match( '#^([A-Za-z0-9_.-]+)(?:/|$)#D', (string) $pattern, $matches ) ) {
+                return $matches[1];
+            }
+        }
+
+        return $crawler;
+    }
+
+    /**
+     * Why the AI crawler rules cannot be changed from VigIA right now.
+     *
+     * Asked before changing a rule, and not after: add_disallow() and the others
+     * return false both when they are locked and when there was nothing to
+     * change. Until 2.8.7 the dashboard did not ask, so with the rules ceded its
+     * "Add Disallow" said the crawler was blocked and nothing had been saved.
+     *
+     * @since 2.8.8
+     *
+     * @return string The reason, or an empty string when they can be changed.
+     */
+    public static function rules_locked_message() {
+        if ( self::is_ceded_to_visibility() ) {
+            return __( 'Visibility manages the robots.txt rules for AI crawlers on this site: change them there. Blocking with HTTP 403 still works from VigIA.', 'vigia' );
+        }
+
+        return self::root_robots_locked() ? self::root_robots_locked_message() : '';
     }
 
     /**
@@ -363,6 +654,9 @@ class VigIA_Robots_Manager {
             return new WP_Error( 'read_error', __( 'Could not read robots.txt file.', 'vigia' ) );
         }
 
+        // What is there now, to leave the file alone when nothing changes.
+        $current = $content;
+
         // Repair markers glued to the line above before anything else, so a rule
         // change also clears a broken llms marker this writer does not otherwise
         // touch.
@@ -393,6 +687,10 @@ class VigIA_Robots_Manager {
         // Always leave exactly one newline at the end, including when there are
         // no rules left and nothing was appended above.
         $content = self::normalize( $content );
+
+        if ( $content === $current ) {
+            return true;
+        }
 
         // Write back using WP_Filesystem.
         global $wp_filesystem;
@@ -430,14 +728,14 @@ class VigIA_Robots_Manager {
 
         if ( ! empty( $rules['disallow'] ) ) {
             foreach ( $rules['disallow'] as $crawler ) {
-                $section .= "User-agent: {$crawler}\n";
+                $section .= 'User-agent: ' . self::robots_token( $crawler ) . "\n";
                 $section .= "Disallow: /\n\n";
             }
         }
 
         if ( ! empty( $rules['allow'] ) ) {
             foreach ( $rules['allow'] as $crawler ) {
-                $section .= "User-agent: {$crawler}\n";
+                $section .= 'User-agent: ' . self::robots_token( $crawler ) . "\n";
                 $section .= "Allow: /\n\n";
             }
         }
@@ -725,10 +1023,75 @@ class VigIA_Robots_Manager {
     }
 
     /**
+     * Keep the physical robots.txt in step with the cession of the rules.
+     *
+     * While they are ceded our block goes, and once they are not it comes back.
+     * The virtual robots.txt does both by itself on each request. The physical
+     * one was only ever cleaned: switching Visibility's block off, or Visibility
+     * itself, left the rules listed in VigIA and in no file (until 2.8.7).
+     *
+     * The end is noticed by comparing with what was there the last time, so a
+     * block the site owner has taken out by hand is not written back on every
+     * admin page.
+     *
+     * Nothing happens for a user who may not change the robots.txt the network
+     * serves: it waits for one who may.
+     *
+     * @since 2.8.8
+     */
+    public static function reconcile_cession() {
+        if ( self::root_robots_locked() ) {
+            return;
+        }
+
+        $was_ceded = '1' === get_option( self::CESSION_OPTION, '0' );
+
+        if ( self::is_ceded_to_visibility() ) {
+            self::cleanup_for_cession();
+
+            if ( ! $was_ceded ) {
+                update_option( self::CESSION_OPTION, '1', true );
+            }
+
+            return;
+        }
+
+        // Left for the next admin page if the file cannot be written. Without a
+        // physical file, or on a site that does not own it, there is nothing to
+        // put back.
+        if ( $was_ceded && ! is_wp_error( self::sync_physical_robots() ) ) {
+            update_option( self::CESSION_OPTION, '0', true );
+        }
+    }
+
+    /**
+     * Give the cession state its first value, once per site.
+     *
+     * A site that comes from an earlier version with Visibility active counts as
+     * ceded, whatever it is now: up to 2.8.7 more settings of Visibility took our
+     * block out of the physical file, and nothing put it back. If it is not ceded
+     * any more, reconcile_cession() writes the block, and if it was never gone
+     * the file is left as it is.
+     *
+     * @since 2.8.8
+     *
+     * @param string $stored Version the site comes from, '0.0.0' when it is new.
+     */
+    public static function decide_first_cession_state( $stored ) {
+        if ( null !== get_option( self::CESSION_OPTION, null ) ) {
+            return;
+        }
+
+        $ceded = '0.0.0' !== $stored && VigIA_Sibling_Visibility::is_active();
+
+        update_option( self::CESSION_OPTION, $ceded ? '1' : '0', true );
+    }
+
+    /**
      * Remove VigIA's AI rules block from the physical robots.txt when ceding to
      * the Visibility sibling, so the two don't fight over the file. No-op when
      * there is no physical robots.txt (the virtual filter already bails). Called
-     * from the admin reconciler; relies on sync_physical_robots() detecting the
+     * from reconcile_cession(); relies on sync_physical_robots() detecting the
      * ceded state and writing the file back without our block.
      *
      * @return bool|WP_Error
@@ -873,7 +1236,7 @@ class VigIA_Robots_Manager {
      */
     public static function shared_root_locked() {
         return is_multisite()
-            && is_main_site()
+            && self::owns_root_files()
             && 0 !== get_current_user_id()
             && ! self::current_user_can_manage_root_files();
     }
@@ -981,6 +1344,10 @@ class VigIA_Robots_Manager {
             return new WP_Error( 'read_error', __( 'Could not read robots.txt file.', 'vigia' ) );
         }
 
+        // What is there now, to leave the file alone when nothing changes: saving
+        // the llms settings comes through here whatever was changed in them.
+        $current = $content;
+
         // Remove our section in both formats, repairing a marker another plugin
         // has glued to the previous line.
         $content = rtrim( self::remove_llms_section( self::repair_glued_markers( $content ) ) );
@@ -999,6 +1366,10 @@ class VigIA_Robots_Manager {
         // Always leave exactly one newline at the end, including when both
         // references are off and nothing was appended above.
         $content = self::normalize( $content );
+
+        if ( $content === $current ) {
+            return true;
+        }
 
         // Write back using WP_Filesystem.
         global $wp_filesystem;
@@ -1055,29 +1426,21 @@ class VigIA_Robots_Manager {
      * @return array
      */
     public static function get_compliance_data() {
-        $rules = self::get_ai_rules();
+        $disallowed = self::get_served_disallow();
 
-        if ( empty( $rules['disallow'] ) ) {
+        if ( empty( $disallowed ) ) {
             return array(
                 'compliant'     => array(),
                 'non_compliant' => array(),
             );
         }
 
-        // Get recent visits from disallowed crawlers.
-        $disallowed = $rules['disallow'];
-
-        // A visit is logged under the detector's name for the crawler, which is
-        // not always the robots.txt name: `Omgilibot` is logged as Omgili,
-        // `cohere-training-data-crawler` as Cohere Training Crawler, and the case
-        // can differ (`meta-externalagent`). Each robots.txt name is looked up the
-        // way a User-Agent carrying it would be named (2.8.7); until then those
-        // crawlers were always listed as compliant.
+        // Get recent visits from disallowed crawlers, each one looked up by the
+        // name its visits are logged with (2.8.7); until then the crawlers with
+        // another name in robots.txt were always listed as compliant.
         $names = array();
         foreach ( $disallowed as $token ) {
-            $token           = (string) $token;
-            $detected        = VigIA_Crawler_Detector::detect( $token );
-            $names[ $token ] = $detected ? $detected['name'] : $token;
+            $names[ (string) $token ] = self::logged_name( $token );
         }
         $query_names = array_values( array_unique( $names ) );
 

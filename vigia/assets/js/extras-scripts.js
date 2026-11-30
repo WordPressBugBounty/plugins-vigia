@@ -1253,6 +1253,14 @@
         var identityEnabled = $('#vigia-jsonld-identity-enabled').is(':checked');
         var aiEnabled = $('#vigia-jsonld-ai-enabled').is(':checked');
 
+        // With the identity ceded nothing is printed. Same rule as get_preview().
+        if (vigiaJsonldData.identityCeded) {
+            $('#vigia-jsonld-preview').text('');
+            $('#vigia-jsonld-preview-empty').hide();
+            $('#vigia-jsonld-preview-ceded').show();
+            return;
+        }
+
         $('#vigia-jsonld-preview-ceded').hide();
 
         if (!identityEnabled && !aiEnabled) {
@@ -1362,9 +1370,13 @@
             if ($('#vigia-jsonld-ai-markdown').is(':checked') && aiFeatures.markdown) {
                 aiActions.push({
                     '@type': 'ReadAction',
-                    'target': siteUrl + '/{slug}.md',
-                    'name': 'Markdown for Agents',
-                    'description': 'Individual posts served as optimized markdown via .md URL endpoints'
+                    'target': {
+                        '@type': 'EntryPoint',
+                        'urlTemplate': siteUrl + '/{slug}.md',
+                        'contentType': 'text/markdown'
+                    },
+                    'name': 'Markdown for agents',
+                    'description': 'Each page is also available as clean Markdown at its URL with a .md suffix.'
                 });
             }
 

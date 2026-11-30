@@ -384,15 +384,7 @@ class VigIA_JsonLD_Generator {
 		// consumers treat "/{slug}.md" as a literal crawlable URL and report
 		// it as a 404 (seen in Google Search Console).
 		if ( $settings['ai_discovery_markdown'] ) {
-			if ( $own_only ) {
-				// Module on, its .md addresses on, and not ceded to Visibility.
-				$markdown = VigIA_Markdown_Endpoints::serves_markdown();
-			} else {
-				$md_settings = get_option( 'vigia_markdown_settings', array() );
-				$markdown    = ! empty( $md_settings['enabled'] );
-			}
-
-			if ( $markdown ) {
+			if ( self::announces_markdown( $own_only ) ) {
 				$actions[] = array(
 					'@type'       => 'ReadAction',
 					'target'      => array(
@@ -410,6 +402,61 @@ class VigIA_JsonLD_Generator {
 		}
 
 		return $actions;
+	}
+
+	/**
+	 * Do the AI Discovery pointers include the Markdown addresses?
+	 *
+	 * Only with the `.md` addresses on. Without them Markdown is still served to
+	 * whoever asks for it at the address of the page, and until 2.8.7 our own
+	 * WebSite announced addresses that answered 404.
+	 *
+	 * @since 2.8.8
+	 *
+	 * @param bool $own_only Only if VigIA is the one answering them, as in
+	 *                       ai_read_actions(). In our own WebSite they go also
+	 *                       when Visibility answers, as their shape is the same.
+	 * @return bool
+	 */
+	private static function announces_markdown( $own_only ) {
+		if ( $own_only ) {
+			return VigIA_Markdown_Endpoints::serves_markdown();
+		}
+
+		$settings = VigIA_Markdown_Endpoints::get_settings();
+
+		return ! empty( $settings['enabled'] ) && ! empty( $settings['enable_md_urls'] );
+	}
+
+	/**
+	 * Do the AI Discovery pointers go into Visibility's WebSite instead of ours?
+	 *
+	 * Our own WebSite carries them when we print one. With the identity ceded we
+	 * print nothing (should_output()), and Visibility's WebSite comes with its
+	 * identity.
+	 *
+	 * @since 2.8.8 Taken out of add_to_sibling_website().
+	 *
+	 * @return bool
+	 */
+	private static function pointers_go_to_sibling() {
+		return self::website_ceded() || VigIA_Sibling_Visibility::should_defer( 'identity' );
+	}
+
+	/**
+	 * Has AI Discovery anything to do, with what is ceded to Visibility?
+	 *
+	 * It announces llms.txt and Markdown as long as VigIA serves one of them, also
+	 * with the identity ceded: the pointers go into Visibility's WebSite then. Its
+	 * settings have to stay within reach while that is so (2.8.8).
+	 *
+	 * @since 2.8.8
+	 *
+	 * @return bool
+	 */
+	public static function ai_discovery_is_live() {
+		return ! VigIA_Sibling_Visibility::should_defer( 'llms' )
+			|| ! VigIA_Sibling_Visibility::should_defer( 'markdown' );
 	}
 
 	/**
@@ -437,10 +484,7 @@ class VigIA_JsonLD_Generator {
 			return $graph;
 		}
 
-		// Our own WebSite carries them when we print one. With the identity
-		// ceded we print nothing (should_output()), and Visibility's WebSite
-		// comes with its identity.
-		if ( ! self::website_ceded() && ! VigIA_Sibling_Visibility::should_defer( 'identity' ) ) {
+		if ( ! self::pointers_go_to_sibling() ) {
 			return $graph;
 		}
 
@@ -571,6 +615,12 @@ class VigIA_JsonLD_Generator {
 	 * @return string Formatted JSON string.
 	 */
 	public static function get_preview( $settings = null ) {
+		// With the identity ceded nothing is printed, whatever the settings say
+		// (see should_output()): the preview showed an entity that was not there.
+		if ( VigIA_Sibling_Visibility::should_defer( 'identity' ) ) {
+			return '';
+		}
+
 		$jsonld = self::build_jsonld( $settings );
 
 		if ( empty( $jsonld ) ) {
@@ -612,12 +662,10 @@ class VigIA_JsonLD_Generator {
 	 * @return array Feature availability status.
 	 */
 	public static function get_ai_discovery_features() {
-		$md_settings = get_option( 'vigia_markdown_settings', array() );
-
 		return array(
 			'llms_txt'      => VigIA_LLMS_Generator::is_served( 'llms.txt' ),
 			'llms_full_txt' => VigIA_LLMS_Generator::is_served( 'llms-full.txt' ),
-			'markdown'      => ! empty( $md_settings['enabled'] ),
+			'markdown'      => self::announces_markdown( self::pointers_go_to_sibling() ),
 		);
 	}
 

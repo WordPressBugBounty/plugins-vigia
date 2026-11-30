@@ -144,7 +144,7 @@ class VigIA_Visibility_Analyzer {
 		$message = self::get_grade_message( $grade );
 
 		// 4. Recommendations: always fresh.
-		$recommendations = self::build_recommendations( $categories, $wp_data );
+		$recommendations = self::build_recommendations( $categories, $wp_data, $page_data );
 
 		return array(
 			'success'         => true,
@@ -353,31 +353,99 @@ class VigIA_Visibility_Analyzer {
 	/**
 	 * Parse JSON-LD structured data
 	 *
+	 * @since 2.8.8 Also the actions of the WebSite node, which are written inside
+	 *              it (a SearchAction was looked for and could never be found),
+	 *              and whether the page says who is behind the site.
+	 *
 	 * @param string $html HTML content.
 	 * @return array
 	 */
 	private static function parse_jsonld( $html ) {
-		$types = array();
+		$nodes = array();
 		if ( preg_match_all( '/<script[^>]+type=["\']application\/ld\+json["\'][^>]*>(.*?)<\/script>/si', $html, $matches ) ) {
 			foreach ( $matches[1] as $raw ) {
 				$decoded = json_decode( trim( $raw ), true );
-				if ( ! $decoded ) {
+				if ( ! is_array( $decoded ) ) {
 					continue;
 				}
-				if ( isset( $decoded['@graph'] ) && is_array( $decoded['@graph'] ) ) {
-					foreach ( $decoded['@graph'] as $item ) {
-						if ( isset( $item['@type'] ) ) {
-							$item_types = is_array( $item['@type'] ) ? $item['@type'] : array( $item['@type'] );
-							$types      = array_merge( $types, $item_types );
-						}
-					}
-				} elseif ( isset( $decoded['@type'] ) ) {
-					$item_types = is_array( $decoded['@type'] ) ? $decoded['@type'] : array( $decoded['@type'] );
-					$types      = array_merge( $types, $item_types );
-				}
+				$found = isset( $decoded['@graph'] ) && is_array( $decoded['@graph'] ) ? $decoded['@graph'] : array( $decoded );
+				$nodes = array_merge( $nodes, array_filter( $found, 'is_array' ) );
 			}
 		}
-		return array( 'jsonld_types' => array_values( array_unique( $types ) ) );
+
+		$types    = array();
+		$identity = false;
+		foreach ( $nodes as $node ) {
+			$node_types = self::jsonld_node_types( $node );
+			$types      = array_merge( $types, $node_types );
+
+			if ( ! in_array( 'WebSite', $node_types, true ) ) {
+				continue;
+			}
+
+			// A single action may be written as an object rather than a list.
+			$actions = isset( $node['potentialAction'] ) && is_array( $node['potentialAction'] ) ? $node['potentialAction'] : array();
+			foreach ( isset( $actions['@type'] ) ? array( $actions ) : $actions as $action ) {
+				$types = array_merge( $types, self::jsonld_node_types( $action ) );
+			}
+
+			$identity = $identity || self::jsonld_has_publisher( $node, $nodes );
+		}
+
+		return array(
+			'jsonld_types'    => array_values( array_unique( $types ) ),
+			'jsonld_identity' => $identity,
+		);
+	}
+
+	/**
+	 * The types of a JSON-LD node, which may have one or a list of them.
+	 *
+	 * @since 2.8.8
+	 *
+	 * @param mixed $node Node.
+	 * @return array<int,string>
+	 */
+	private static function jsonld_node_types( $node ) {
+		if ( ! is_array( $node ) || ! isset( $node['@type'] ) ) {
+			return array();
+		}
+
+		return array_values( array_filter( (array) $node['@type'], 'is_string' ) );
+	}
+
+	/**
+	 * Does the page carry the entity its WebSite node names as publisher?
+	 *
+	 * That entity is who is behind the site, whatever its type: looking for
+	 * `Organization` by name missed a person, a local business and every kind of
+	 * organization schema.org has a name of its own for (2.8.8).
+	 *
+	 * @since 2.8.8
+	 *
+	 * @param array $website WebSite node.
+	 * @param array $nodes   Every node of the page.
+	 * @return bool
+	 */
+	private static function jsonld_has_publisher( $website, $nodes ) {
+		$publisher = isset( $website['publisher'] ) ? $website['publisher'] : null;
+
+		if ( array() !== self::jsonld_node_types( $publisher ) ) {
+			return true;
+		}
+
+		$id = is_array( $publisher ) && isset( $publisher['@id'] ) ? $publisher['@id'] : '';
+		if ( ! is_string( $id ) || '' === $id ) {
+			return false;
+		}
+
+		foreach ( $nodes as $node ) {
+			if ( isset( $node['@id'] ) && $id === $node['@id'] && array() !== self::jsonld_node_types( $node ) ) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	/**
@@ -594,6 +662,9 @@ class VigIA_Visibility_Analyzer {
 		// VigIA internal feature states.
 		$data['vigia_features'] = self::detect_vigia_features();
 
+		// What the Visibility sibling generates.
+		$data['visibility'] = self::detect_visibility_signals();
+
 		// Site language.
 		$data['locale'] = get_locale();
 
@@ -652,24 +723,20 @@ class VigIA_Visibility_Analyzer {
 			return $result;
 		}
 
-		// Check for global Disallow: /.
-		if ( preg_match( '/user-agent:\s*\*\s*\n(?:\s*#[^\n]*\n)*\s*disallow:\s*\/\s*$/mi', $content ) ) {
-			$result['global_disallow'] = true;
-		}
+		// Read by groups, as crawlers do (2.8.8). Looking for a Disallow right
+		// under the name of each bot missed the groups with several User-agent
+		// lines, which is how Visibility writes the crawlers it blocks: only the
+		// last one could count as blocked and all the others came out as allowed.
+		$groups = VigIA_Robots_Manager::parse_groups( $content );
 
-		// Check each AI bot.
+		$result['global_disallow'] = 'blocked' === VigIA_Robots_Manager::verdict( $groups, '*' );
+
 		foreach ( self::$all_ai_bots as $bot ) {
-			if ( false !== stripos( $content, $bot ) ) {
-				$bot_lower = strtolower( $bot );
-				$status    = 'allowed';
+			$verdict = VigIA_Robots_Manager::verdict( $groups, $bot );
 
-				if ( preg_match( '/user-agent:\s*' . preg_quote( $bot_lower, '/' ) . '\s*\n(?:\s*#[^\n]*\n)*\s*disallow:\s*\/\s*$/mi', $content ) ) {
-					$status = 'blocked';
-				} elseif ( preg_match( '/user-agent:\s*' . preg_quote( $bot_lower, '/' ) . '\s*\n\s*allow:\s*\//mi', $content ) ) {
-					$status = 'allowed';
-				}
-
-				$result['ai_bots'][ $bot ] = $status;
+			// Without a group of its own, a bot obeys the one for everybody.
+			if ( '' !== $verdict ) {
+				$result['ai_bots'][ $bot ] = $verdict;
 			}
 		}
 
@@ -812,13 +879,11 @@ class VigIA_Visibility_Analyzer {
 	private static function detect_vigia_features() {
 		$features = array();
 
-		// LLMs.txt generation settings.
-		if ( class_exists( 'VigIA_LLMS_Generator' ) ) {
-			$llms_settings             = VigIA_LLMS_Generator::get_settings();
-			$features['llms_enabled']  = ! empty( $llms_settings['site_name'] );
-		} else {
-			$features['llms_enabled'] = false;
-		}
+		// Whether the llms.txt generator has been set up. Asked to the option and
+		// not to get_settings(), which fills in what is missing: the site name it
+		// was judged by was always there, so every site passed for set up (2.8.8).
+		$features['llms_enabled'] = class_exists( 'VigIA_LLMS_Generator' )
+			&& ! empty( get_option( VigIA_LLMS_Generator::OPTION_NAME ) );
 
 		// Markdown endpoints.
 		if ( class_exists( 'VigIA_Markdown_Endpoints' ) ) {
@@ -830,16 +895,40 @@ class VigIA_Visibility_Analyzer {
 
 		// JSON-LD.
 		if ( class_exists( 'VigIA_JsonLD_Generator' ) ) {
-			$jsonld_settings             = VigIA_JsonLD_Generator::get_settings();
-			$features['jsonld_enabled']  = ! empty( $jsonld_settings['site_identity_enabled'] ) || ! empty( $jsonld_settings['ai_discovery_enabled'] );
+			$jsonld_settings              = VigIA_JsonLD_Generator::get_settings();
+			$features['identity_enabled'] = ! empty( $jsonld_settings['site_identity_enabled'] );
+			$features['jsonld_enabled']   = $features['identity_enabled'] || ! empty( $jsonld_settings['ai_discovery_enabled'] );
 		} else {
-			$features['jsonld_enabled'] = false;
+			$features['identity_enabled'] = false;
+			$features['jsonld_enabled']   = false;
 		}
 
 		// Robots manager (VigIA manages robots.txt rules).
 		$features['robots_managed'] = true; // Always available.
 
 		return $features;
+	}
+
+	/**
+	 * Detect which of the signals VigIA can cede the Visibility sibling generates.
+	 *
+	 * @since 2.8.8
+	 *
+	 * @return array<string,bool> Signal => whether Visibility generates it. Empty
+	 *                            when Visibility is not active.
+	 */
+	private static function detect_visibility_signals() {
+		if ( ! class_exists( 'VigIA_Sibling_Visibility' ) || ! VigIA_Sibling_Visibility::is_active() ) {
+			return array();
+		}
+
+		return array(
+			'identity' => VigIA_Sibling_Visibility::emits_identity(),
+			'website'  => VigIA_Sibling_Visibility::emits_website(),
+			'llms'     => VigIA_Sibling_Visibility::emits_llms(),
+			'markdown' => VigIA_Sibling_Visibility::emits_markdown(),
+			'robots'   => VigIA_Sibling_Visibility::emits_robots_ai(),
+		);
 	}
 
 	// ------------------------------------------------------------------
@@ -1069,6 +1158,12 @@ class VigIA_Visibility_Analyzer {
 		$content_types  = array( 'Article', 'BlogPosting', 'Product', 'FAQPage', 'HowTo', 'BreadcrumbList', 'Review', 'NewsArticle', 'TechArticle' );
 		$relevant       = $is_homepage ? $homepage_types : $content_types;
 		$matched        = array_intersect( $jsonld_types, $relevant );
+
+		// Who is behind the site counts the same whatever its type.
+		if ( $is_homepage && ! empty( $page_data['jsonld_identity'] ) && ! in_array( 'Organization', $matched, true ) ) {
+			$matched[] = 'Organization';
+		}
+
 		$type_pts       = min( count( $matched ) * 2, 8 );
 		$jsonld_total   = $base_pts + $type_pts;
 
@@ -1576,15 +1671,21 @@ class VigIA_Visibility_Analyzer {
 	 * - Tier 3: AyudaWP plugins installed but inactive (link to plugins screen)
 	 * - Tier 4: Third-party SEO plugins (Thickbox)
 	 *
+	 * With Visibility active, the signals both plugins can generate are sent to
+	 * Visibility, as the tabs of the Extras page do: the ones it already
+	 * generates cannot be changed from VigIA (2.8.8).
+	 *
 	 * @param array $categories Scored categories.
 	 * @param array $wp_data    WordPress internal data.
+	 * @param array $page_data  Parsed HTML data.
 	 * @return array Recommendations data for JS rendering.
 	 */
-	private static function build_recommendations( $categories, $wp_data ) {
+	private static function build_recommendations( $categories, $wp_data, $page_data ) {
 		$recs     = array();
 		$features = $wp_data['vigia_features'];
 		$plugins  = $wp_data['ayudawp_plugins'];
 		$seo      = $wp_data['active_seo_plugin'];
+		$sibling  = $wp_data['visibility'];
 
 		// Collect failed/partial checks.
 		$failed = array();
@@ -1596,8 +1697,12 @@ class VigIA_Visibility_Analyzer {
 			}
 		}
 
-		// Tier 1: VigIA features not configured.
-		if ( isset( $failed['llms_txt'] ) ) {
+		// Tier 1: VigIA features not configured, or Visibility ones not turned on.
+		if ( isset( $failed['llms_txt'] ) && $sibling ) {
+			if ( ! $sibling['llms'] ) {
+				$recs[] = self::visibility_recommendation( 'llms_txt', 'llms.txt' );
+			}
+		} elseif ( isset( $failed['llms_txt'] ) ) {
 			$llms_text = $features['llms_enabled']
 				? __( 'Your llms.txt generator is configured but the llms.txt file is missing. Go to VigIA Extras to generate it.', 'vigia' )
 				: __( 'Configure the llms.txt generator in VigIA Extras to create your llms.txt file automatically.', 'vigia' );
@@ -1614,7 +1719,19 @@ class VigIA_Visibility_Analyzer {
 			);
 		}
 
-		if ( isset( $failed['llms_full_txt'] ) && ! isset( $failed['llms_txt'] ) ) {
+		if ( isset( $failed['llms_full_txt'] ) && ! isset( $failed['llms_txt'] ) && $sibling && $sibling['llms'] ) {
+			// VigIA cedes both files together: the full one is linked from the
+			// other, so whoever makes one makes both.
+			$recs[] = self::visibility_recommendation(
+				'llms_full_txt',
+				'llms-full.txt',
+				sprintf(
+					/* translators: %s: Visibility plugin name. */
+					__( '%s serves your llms.txt but not llms-full.txt. Turn it on there too.', 'vigia' ),
+					VigIA_Sibling_Visibility::name()
+				)
+			);
+		} elseif ( isset( $failed['llms_full_txt'] ) && ! isset( $failed['llms_txt'] ) ) {
 			$recs[] = array(
 				'tier'   => 1,
 				'check'  => 'llms_full_txt',
@@ -1625,8 +1742,14 @@ class VigIA_Visibility_Analyzer {
 			);
 		}
 
-		if ( isset( $failed['jsonld'] ) ) {
-			if ( ! $features['jsonld_enabled'] && ! $seo ) {
+		// Only for the homepage: VigIA prints its JSON-LD on one page of the site,
+		// so turning it on changes nothing in the rest (2.8.8).
+		if ( isset( $failed['jsonld'] ) && $page_data['is_homepage'] ) {
+			if ( $sibling ) {
+				if ( ! $sibling['identity'] && ! $features['identity_enabled'] ) {
+					$recs[] = self::visibility_recommendation( 'jsonld', __( 'your Site Identity schema', 'vigia' ) );
+				}
+			} elseif ( ! $features['jsonld_enabled'] && ! $seo ) {
 				// No SEO plugin and no VigIA JSON-LD: recommend full setup.
 				$recs[] = array(
 					'tier'   => 1,
@@ -1649,8 +1772,11 @@ class VigIA_Visibility_Analyzer {
 			}
 		}
 
+		// It only fails when neither plugin serves it.
 		if ( isset( $failed['markdown_delivery'] ) ) {
-			if ( ! $features['markdown_enabled'] ) {
+			if ( $sibling ) {
+				$recs[] = self::visibility_recommendation( 'markdown_delivery', __( 'Markdown for agents', 'vigia' ) );
+			} elseif ( ! $features['markdown_enabled'] ) {
 				$recs[] = array(
 					'tier'   => 1,
 					'check'  => 'markdown_delivery',
@@ -1720,16 +1846,9 @@ class VigIA_Visibility_Analyzer {
 		// Visibility generates the AI/search signals, VigIA measures and enforces them.
 		// Promote that pairing based on the current setup, rather than recommending
 		// a competing SEO plugin.
-		$visibility_active = class_exists( 'VigIA_Sibling_Visibility' ) && VigIA_Sibling_Visibility::is_active();
-
-		if ( $visibility_active ) {
-			// State 1: already paired. Informative complementarity note (no button).
-			$recs[] = array(
-				'tier'   => 0,
-				'check'  => 'visibility_complement',
-				'text'   => __( 'Visibility and VigIA are working together. Visibility generates your AI and search signals (Site Identity schema, llms.txt, Markdown for agents, robots-for-AI) and VigIA measures and enforces them (crawler analytics, blocking and alerts). You have the complete SEO + AI stack.', 'vigia' ),
-				'action' => 'info',
-			);
+		if ( $sibling ) {
+			// State 1: already paired. Note with what each one does.
+			$recs[] = self::visibility_complement( $wp_data );
 		} elseif ( $seo ) {
 			// State 3: another SEO plugin is running but Visibility is not. Recommend
 			// switching, leading with the traffic and authority the integration unlocks.
@@ -1755,6 +1874,127 @@ class VigIA_Visibility_Analyzer {
 		}
 
 		return $recs;
+	}
+
+	/**
+	 * A recommendation to turn a signal on in Visibility.
+	 *
+	 * @since 2.8.8
+	 *
+	 * @param string $check Check it answers.
+	 * @param string $what  Short feature label, e.g. "llms.txt".
+	 * @param string $text  Text, when the one the Extras page shows is not enough.
+	 * @return array
+	 */
+	private static function visibility_recommendation( $check, $what, $text = '' ) {
+		if ( '' === $text ) {
+			$text = sprintf(
+				/* translators: 1: Visibility plugin name in bold; 2: feature label, e.g. llms.txt. */
+				__( '%1$s is active. Turn on %2$s there to manage it from one coordinated place; VigIA keeps measuring and enforcing.', 'vigia' ),
+				VigIA_Sibling_Visibility::name(),
+				$what
+			);
+		}
+
+		return array(
+			'tier'   => 1,
+			'check'  => $check,
+			'text'   => $text,
+			'action' => 'internal_link',
+			'url'    => VigIA_Sibling_Visibility::settings_url(),
+			'label'  => self::open_visibility_label(),
+		);
+	}
+
+	/**
+	 * Label of the buttons that lead to Visibility.
+	 *
+	 * @since 2.8.8
+	 *
+	 * @return string
+	 */
+	private static function open_visibility_label() {
+		return sprintf(
+			/* translators: %s: Visibility plugin name. */
+			__( 'Open %s', 'vigia' ),
+			VigIA_Sibling_Visibility::name()
+		);
+	}
+
+	/**
+	 * The note shown while Visibility is active: the signals it generates, and
+	 * the ones neither plugin does.
+	 *
+	 * Until 2.8.7 it listed four signals and called it the complete stack, also
+	 * with all of them off. The robots.txt rules are only named when they are
+	 * there: not blocking AI crawlers is not something missing.
+	 *
+	 * @since 2.8.8
+	 *
+	 * @param array $wp_data WordPress internal data.
+	 * @return array
+	 */
+	private static function visibility_complement( $wp_data ) {
+		$sibling  = $wp_data['visibility'];
+		$features = $wp_data['vigia_features'];
+		$identity = __( 'Site Identity schema', 'vigia' );
+		$markdown = __( 'Markdown for agents', 'vigia' );
+
+		$generated = array_keys(
+			array_filter(
+				array(
+					$identity                                         => $sibling['identity'],
+					__( 'WebSite schema', 'vigia' )                   => $sibling['website'] && ! $sibling['identity'],
+					'llms.txt'                                        => $sibling['llms'],
+					$markdown                                         => $sibling['markdown'],
+					__( 'robots.txt rules for AI crawlers', 'vigia' ) => $sibling['robots'],
+				)
+			)
+		);
+
+		$missing = array_keys(
+			array_filter(
+				array(
+					$identity  => ! $sibling['identity'] && ! $features['identity_enabled'],
+					'llms.txt' => ! $wp_data['llms_txt_exists'],
+					$markdown  => ! $sibling['markdown'] && ! $features['markdown_enabled'],
+				)
+			)
+		);
+
+		if ( $generated ) {
+			$text = sprintf(
+				/* translators: %s: comma-separated list of signals, e.g. "llms.txt, Markdown for agents". */
+				__( 'Visibility and VigIA are working together. Visibility generates your search and AI signals (%s) and VigIA measures and enforces them (crawler analytics, blocking and alerts).', 'vigia' ),
+				implode( ', ', $generated )
+			);
+		} else {
+			$text = __( 'Visibility is active, but none of the search and AI signals it shares with VigIA are on.', 'vigia' );
+		}
+
+		$note = array(
+			'tier'   => 0,
+			'check'  => 'visibility_complement',
+			'action' => 'info',
+		);
+
+		if ( $missing ) {
+			$text .= ' ' . sprintf(
+				/* translators: %s: comma-separated list of signals, e.g. "llms.txt, Markdown for agents". */
+				__( 'Not generated by either of them: %s.', 'vigia' ),
+				implode( ', ', $missing )
+			);
+
+			$note['action'] = 'internal_link';
+			$note['url']    = VigIA_Sibling_Visibility::settings_url();
+			$note['label']  = self::open_visibility_label();
+		} else {
+			$text .= ' ' . __( 'You have the complete SEO + AI stack.', 'vigia' );
+		}
+
+		$note['text'] = $text;
+
+		return $note;
 	}
 
 	// ------------------------------------------------------------------
@@ -1817,11 +2057,22 @@ class VigIA_Visibility_Analyzer {
 	/**
 	 * Get transient key for cached page data.
 	 *
+	 * It changes with the plugin version, which decides what is read from the
+	 * page, and with the settings of both plugins that decide its JSON-LD: after
+	 * following a recommendation, the copy kept for a day went on asking for what
+	 * was already done (2.8.8).
+	 *
 	 * @param string $url URL to generate key for.
 	 * @return string Transient key.
 	 */
 	public static function get_page_cache_key( $url ) {
-		return 'vigia_vis_page_' . md5( $url );
+		$state = array(
+			VIGIA_VERSION,
+			get_option( VigIA_JsonLD_Generator::OPTION_NAME ),
+			VigIA_Sibling_Visibility::is_active() ? array( NATIVE_AEO_PACK_VERSION, get_option( VigIA_Sibling_Visibility::SIBLING_OPTION ) ) : '',
+		);
+
+		return 'vigia_vis_page_' . md5( $url . '|' . wp_json_encode( $state ) );
 	}
 
 	/**
