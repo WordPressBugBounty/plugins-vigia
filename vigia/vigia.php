@@ -3,7 +3,7 @@
  * Plugin Name: VigIA - AI Visibility, Analytics & Control
  * Plugin URI: https://servicios.ayudawp.com
  * Description: Monitor, control, and optimize how AI systems interact with your WordPress site. Track 60+ AI crawlers, manage access via robots.txt, and boost your AI visibility with llms.txt, JSON-LD, Markdown for Agents, and AI Visibility Score.
- * Version: 2.8.8
+ * Version: 2.8.9
  * Author: Fernando Tellado
  * Author URI: https://ayudawp.com
  * License: GPL v2 or later
@@ -21,7 +21,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 // Plugin constants.
-define( 'VIGIA_VERSION', '2.8.8' );
+define( 'VIGIA_VERSION', '2.8.9' );
 define( 'VIGIA_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'VIGIA_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'VIGIA_PLUGIN_BASENAME', plugin_basename( __FILE__ ) );
@@ -667,6 +667,8 @@ final class VigIA {
                 // crawled pages" breakdown, which groups them by category.
                 'categoryColors' => VigIA_Crawler_Detector::get_category_colors(),
                 'categoryLabels' => VigIA_Crawler_Detector::get_category_labels(),
+                // What to know before blocking some crawlers (2.8.9).
+                'crawlerNotes' => VigIA_Crawler_Detector::get_crawler_notes(),
                 'strings'    => array(
                     'loading'             => __( 'Loading...', 'vigia' ),
                     'error'               => __( 'Error loading data', 'vigia' ),

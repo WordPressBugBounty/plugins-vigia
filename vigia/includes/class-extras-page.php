@@ -373,6 +373,14 @@ class VigIA_Extras_Page {
         $category_labels  = VigIA_Crawler_Detector::get_category_labels();
         $category_colors  = VigIA_Crawler_Detector::get_category_colors();
 
+        // Both selectors below list them by name, custom crawlers included.
+        uasort(
+            $all_crawlers,
+            static function ( $a, $b ) {
+                return strcasecmp( remove_accents( $a['name'] ), remove_accents( $b['name'] ) );
+            }
+        );
+
         // When Visibility owns the robots-for-AI signal, the rule CRUD is a
         // no-op (see VigIA_Robots_Manager, ceded in 2.4.0): the rules listed
         // here come from Visibility and are read-only. Hide the Add form and
@@ -488,6 +496,7 @@ class VigIA_Extras_Page {
                                     <?php esc_html_e( 'Add Disallow', 'vigia' ); ?>
                                 </button>
                             </div>
+                            <p class="description vigia-crawler-note" role="status"></p>
                         </div>
                     <?php endif; ?>
                 </div>
@@ -620,6 +629,7 @@ class VigIA_Extras_Page {
                             <?php esc_html_e( 'Block', 'vigia' ); ?>
                         </button>
                     </div>
+                    <p class="description vigia-crawler-note" role="status"></p>
                     <p class="description" style="margin-top: 10px;">
                         <?php esc_html_e( 'Or add custom User-Agent:', 'vigia' ); ?>
                     </p>
@@ -938,12 +948,17 @@ class VigIA_Extras_Page {
                 </div>
                 <?php self::render_llms_delivery_status( $llms_info ? $llms_info : $llms_full_info ); ?>
                 <?php if ( $llms_exists || $llms_full_exists ) : ?>
-                    <p class="vigia-last-generated">
-                        <?php
-                        /* translators: %s: formatted date/time */
-                        printf( esc_html__( 'Last generated: %s', 'vigia' ), esc_html( VigIA_LLMS_Generator::get_last_generated_formatted() ) );
+                    <?php
+                    foreach ( array_filter( array( 'llms.txt' => $llms_info, 'llms-full.txt' => $llms_full_info ) ) as $file_name => $file_info ) :
                         ?>
-                    </p>
+                        <p class="vigia-last-generated">
+                            <code><?php echo esc_html( $file_name ); ?></code>
+                            <?php
+                            /* translators: %s: formatted date/time */
+                            printf( esc_html__( 'Last generated: %s', 'vigia' ), esc_html( VigIA_LLMS_Generator::get_last_generated_formatted( $file_info ) ) );
+                            ?>
+                        </p>
+                    <?php endforeach; ?>
                     <div class="vigia-delete-buttons">
                         <?php if ( $llms_exists ) : ?>
                             <button type="button" class="vigia-delete-llms-file button button-link-delete" data-file="llms.txt">

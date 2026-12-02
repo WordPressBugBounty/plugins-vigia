@@ -267,6 +267,7 @@ class VigIA_Admin_Page {
                     <h3><?php echo esc_html__( 'Recent activity', 'vigia' ); ?></h3>
                     <div class="vigia-pager" id="vigia-recent-pager"></div>
                 </div>
+                <p class="description vigia-recent-note"><?php echo esc_html__( 'VigIA only logs what reaches WordPress, not what the server, a page cache or a CDN answers first, such as a physical llms.txt. No visits does not mean nobody reads it.', 'vigia' ); ?></p>
 
                 <div class="vigia-recent-filters">
                     <div class="vigia-filter-row">
@@ -368,7 +369,8 @@ class VigIA_Admin_Page {
                     <p class="description"><?php echo esc_html__( 'This plugin monitors the following AI crawlers. The list is updated with each plugin release.', 'vigia' ); ?></p>
                     <div class="vigia-crawler-grid">
                         <?php
-                        $crawlers = VigIA_Crawler_Detector::get_crawler_list();
+                        $crawlers      = VigIA_Crawler_Detector::get_crawler_list();
+                        $crawler_notes = VigIA_Crawler_Detector::get_crawler_notes();
                         // Group the static catalog by category (then name) so the coloured
                         // category badges cluster together instead of scattering across the grid.
                         usort(
@@ -388,6 +390,9 @@ class VigIA_Admin_Page {
                                 <span class="vigia-crawler-category" style="background-color: <?php echo esc_attr( $category_color ); ?>">
                                     <?php echo esc_html( $category_label ); ?>
                                 </span>
+                                <?php if ( isset( $crawler_notes[ $crawler['name'] ] ) ) : ?>
+                                    <span class="vigia-crawler-note"><?php echo esc_html( $crawler_notes[ $crawler['name'] ] ); ?></span>
+                                <?php endif; ?>
                             </div>
                         <?php endforeach; ?>
                     </div>

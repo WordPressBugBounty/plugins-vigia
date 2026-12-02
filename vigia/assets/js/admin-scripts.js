@@ -64,13 +64,18 @@ window.VigiaPaginator = (function($) {
      * @param {jQuery} $container Pager element to populate.
      */
     Paginator.prototype._buildControls = function($container) {
-        var html = '<button type="button" class="vigia-pager-btn vigia-pager-first" title="First">&laquo;</button>' +
-            '<button type="button" class="vigia-pager-btn vigia-pager-prev" title="Previous">&lsaquo;</button>' +
+        var strings = (typeof vigiaData !== 'undefined' && vigiaData.strings) ? vigiaData.strings : {};
+        var html = '<button type="button" class="vigia-pager-btn vigia-pager-first">&laquo;</button>' +
+            '<button type="button" class="vigia-pager-btn vigia-pager-prev">&lsaquo;</button>' +
             '<span class="vigia-pager-info"></span>' +
-            '<button type="button" class="vigia-pager-btn vigia-pager-next" title="Next">&rsaquo;</button>' +
-            '<button type="button" class="vigia-pager-btn vigia-pager-last" title="Last">&raquo;</button>';
+            '<button type="button" class="vigia-pager-btn vigia-pager-next">&rsaquo;</button>' +
+            '<button type="button" class="vigia-pager-btn vigia-pager-last">&raquo;</button>';
 
         $container.html(html);
+        $container.find('.vigia-pager-first').attr('title', strings.first || 'First');
+        $container.find('.vigia-pager-prev').attr('title', strings.previous || 'Previous');
+        $container.find('.vigia-pager-next').attr('title', strings.next || 'Next');
+        $container.find('.vigia-pager-last').attr('title', strings.last || 'Last');
 
         var self = this;
         $container.on('click', '.vigia-pager-first', function() { self.goToPage(1); });
@@ -204,8 +209,11 @@ window.VigiaPaginator = (function($) {
         var $customDates = $('#vigia-custom-dates');
         var $compareCustomDates = $('#vigia-compare-custom-dates');
 
-        // Load initial data
-        loadAllData();
+        // Load initial data, only where it is shown: the Extras and AI
+        // Visibility pages run this script too.
+        if ($('#vigia-recent-table').length) {
+            loadAllData();
+        }
 
         // Date range change handler
         $dateRange.on('change', function() {
@@ -324,18 +332,16 @@ window.VigiaPaginator = (function($) {
 
         // Server-side pager controls (4 buttons mirroring VigiaPaginator).
         $(document).on('click', '.vigia-recent-pager-first', function() {
-            fetchRecentPage(recentFilters, 1);
+            turnRecentPage(1, this);
         });
         $(document).on('click', '.vigia-recent-pager-prev', function() {
-            var p = Math.max(1, recentPagination.page - 1);
-            fetchRecentPage(recentFilters, p);
+            turnRecentPage(recentTargetPage - 1, this);
         });
         $(document).on('click', '.vigia-recent-pager-next', function() {
-            var p = Math.min(Math.max(1, recentPagination.total_pages), recentPagination.page + 1);
-            fetchRecentPage(recentFilters, p);
+            turnRecentPage(recentTargetPage + 1, this);
         });
         $(document).on('click', '.vigia-recent-pager-last', function() {
-            fetchRecentPage(recentFilters, Math.max(1, recentPagination.total_pages));
+            turnRecentPage(recentPagination.total_pages, this);
         });
 
         // Crawlers multiselect — open/close panel.
@@ -720,8 +726,9 @@ window.VigiaPaginator = (function($) {
      * @param {string} endpoint API endpoint
      * @param {Object} params Additional parameters
      * @param {Function} callback Success callback
+     * @param {Function} [onError] Called when the request fails
      */
-    function apiRequest(endpoint, params, callback) {
+    function apiRequest(endpoint, params, callback, onError) {
         var data = params || {};
         
         // Handle date range
@@ -742,18 +749,75 @@ window.VigiaPaginator = (function($) {
             success: callback,
             error: function() {
                 console.error('API request failed:', endpoint);
+                if (onError) {
+                    onError();
+                }
             }
         });
+    }
+
+    // Number of the last request sent for each block of the dashboard.
+    var latestRequests = {};
+
+    /**
+     * Discard the answers still on their way for a block of the dashboard.
+     *
+     * @param {string} endpoint API endpoint
+     * @return {number} Number for the next request.
+     */
+    function dropPendingRequests(endpoint) {
+        latestRequests[endpoint] = (latestRequests[endpoint] || 0) + 1;
+        return latestRequests[endpoint];
+    }
+
+    /**
+     * Request the data of a block of the dashboard.
+     *
+     * Only the last request of each block is painted. A year takes longer to
+     * answer than a week, so picking the year and then the week left the data
+     * of the year under "Last 7 days".
+     *
+     * @param {string} endpoint API endpoint
+     * @param {Object} params Additional parameters
+     * @param {Function} callback Success callback
+     * @param {Function} onError Called when the request fails
+     */
+    function dashboardRequest(endpoint, params, callback, onError) {
+        var mySeq = dropPendingRequests(endpoint);
+
+        apiRequest(endpoint, params, function(data) {
+            if (mySeq === latestRequests[endpoint]) {
+                callback(data);
+            }
+        }, function() {
+            if (mySeq === latestRequests[endpoint]) {
+                onError();
+            }
+        });
+    }
+
+    /**
+     * Table row with a message instead of data.
+     *
+     * @param {number} colspan Columns of the table
+     * @param {string} message Message
+     * @return {string} HTML
+     */
+    function messageRow(colspan, message) {
+        return '<tr class="vigia-no-data"><td colspan="' + parseInt(colspan, 10) + '" class="vigia-loading">' + escapeHtml(message) + '</td></tr>';
     }
 
     /**
      * Load statistics
      */
     function loadStats() {
-        apiRequest('stats', {}, function(data) {
+        dashboardRequest('stats', {}, function(data) {
             $('#vigia-total-visits').text(formatNumber(data.total_visits));
             $('#vigia-unique-crawlers').text(formatNumber(data.unique_crawlers));
             $('#vigia-unique-pages').text(formatNumber(data.unique_pages));
+        }, function() {
+            // No figures is better than the ones of the previous period
+            $('#vigia-total-visits, #vigia-unique-crawlers, #vigia-unique-pages').text('-');
         });
     }
 
@@ -769,11 +833,11 @@ window.VigiaPaginator = (function($) {
             params.compare_date_to = customCompareDateTo;
         }
         
-        apiRequest('stats/compare', params, function(data) {
+        dashboardRequest('stats/compare', params, function(data) {
             updateCompareDisplay('vigia-total-visits-compare', data.total_visits_change, data.total_visits_previous);
             updateCompareDisplay('vigia-unique-crawlers-compare', data.unique_crawlers_change, data.unique_crawlers_previous);
             updateCompareDisplay('vigia-unique-pages-compare', data.unique_pages_change, data.unique_pages_previous);
-        });
+        }, clearCompareStats);
     }
 
     /**
@@ -807,6 +871,7 @@ window.VigiaPaginator = (function($) {
      * Clear comparison displays
      */
     function clearCompareStats() {
+        dropPendingRequests('stats/compare');
         $('.vigia-stat-compare').text('').removeClass('positive negative neutral');
     }
 
@@ -814,9 +879,12 @@ window.VigiaPaginator = (function($) {
      * Load and render timeline chart
      */
     function loadTimeline() {
-        apiRequest('timeline', {}, function(data) {
+        dashboardRequest('timeline', {}, function(data) {
             currentTimelineData = data;
             renderTimelineChart(data, compareEnabled ? compareTimelineData : null);
+        }, function() {
+            currentTimelineData = null;
+            renderTimelineChart([], null);
         });
     }
 
@@ -832,18 +900,22 @@ window.VigiaPaginator = (function($) {
             params.compare_date_to = customCompareDateTo;
         }
         
-        apiRequest('timeline/compare', params, function(data) {
+        // Not to be drawn next to the new period while its own comparison loads
+        compareTimelineData = null;
+
+        dashboardRequest('timeline/compare', params, function(data) {
             compareTimelineData = data;
             if (currentTimelineData) {
                 renderTimelineChart(currentTimelineData, compareTimelineData);
             }
-        });
+        }, clearCompareTimeline);
     }
 
     /**
      * Clear comparison timeline
      */
     function clearCompareTimeline() {
+        dropPendingRequests('timeline/compare');
         compareTimelineData = null;
         if (currentTimelineData) {
             renderTimelineChart(currentTimelineData, null);
@@ -854,8 +926,10 @@ window.VigiaPaginator = (function($) {
      * Load and render category chart
      */
     function loadCategories() {
-        apiRequest('categories', {}, function(data) {
+        dashboardRequest('categories', {}, function(data) {
             renderCategoryChart(data);
+        }, function() {
+            renderCategoryChart([]);
         });
     }
 
@@ -866,7 +940,7 @@ window.VigiaPaginator = (function($) {
         var $tbody = $('#vigia-crawlers-table tbody');
         $tbody.html('<tr class="vigia-no-data"><td colspan="5" class="vigia-loading">' + vigiaData.strings.loading + '</td></tr>');
 
-        apiRequest('crawlers', { limit: 100, offset: 0 }, function(response) {
+        dashboardRequest('crawlers', { limit: 100, offset: 0 }, function(response) {
             var data = response.items || response;
 
             if (data.length === 0) {
@@ -892,6 +966,11 @@ window.VigiaPaginator = (function($) {
             }
             crawlersPaginator.currentPage = 1;
             crawlersPaginator.refresh();
+        }, function() {
+            $tbody.html(messageRow(5, vigiaData.strings.error));
+            if (crawlersPaginator) {
+                crawlersPaginator.refresh();
+            }
         });
     }
 
@@ -953,7 +1032,7 @@ window.VigiaPaginator = (function($) {
         var $tbody = $('#vigia-pages-table tbody');
         $tbody.html('<tr class="vigia-no-data"><td colspan="' + colCount + '" class="vigia-loading">' + vigiaData.strings.loading + '</td></tr>');
 
-        apiRequest('pages', { limit: 100, offset: 0 }, function(response) {
+        dashboardRequest('pages', { limit: 100, offset: 0 }, function(response) {
             var data = response.items || response;
 
             // Update AISS active state from response
@@ -987,6 +1066,11 @@ window.VigiaPaginator = (function($) {
             }
             pagesPaginator.currentPage = 1;
             pagesPaginator.refresh();
+        }, function() {
+            $tbody.html(messageRow(colCount, vigiaData.strings.error));
+            if (pagesPaginator) {
+                pagesPaginator.refresh();
+            }
         });
     }
 
@@ -1132,6 +1216,8 @@ window.VigiaPaginator = (function($) {
             }
             inner += '</div></div>';
             $new.find('td').html(inner);
+        }, function() {
+            $new.find('td').html('<div class="vigia-crawlers-breakdown">' + escapeHtml(vigiaData.strings.error) + '</div>');
         });
     });
 
@@ -1158,11 +1244,14 @@ window.VigiaPaginator = (function($) {
      * State:
      *  - recentFilters: object with the currently applied filters.
      *  - recentPagination: page/per_page/total/total_pages from the last response.
+     *  - recentTargetPage: page asked for last. The pager buttons count from it,
+     *    so two quick clicks on "Next" move two pages.
      *  - recentPageCache: cache of the last few rendered pages (key = filters+page).
      *  - recentRequestSeq: monotonic counter to discard stale AJAX responses.
      */
     var recentFilters = { crawlers: [], category: '', content_type: '', http_status: '', date_from: '', date_to: '' };
     var recentPagination = { page: 1, per_page: 20, total: 0, total_pages: 0 };
+    var recentTargetPage = 1;
     var recentPageCache = {};
     var recentRequestSeq = 0;
     var crawlerOptionsLoaded = false;
@@ -1226,7 +1315,7 @@ window.VigiaPaginator = (function($) {
     }
 
     function loadRecent(preservePage) {
-        var page = preservePage ? recentPagination.page : 1;
+        var page = preservePage ? recentTargetPage : 1;
         fetchRecentPage(recentFilters, page);
     }
 
@@ -1243,11 +1332,92 @@ window.VigiaPaginator = (function($) {
             total: data.total || 0,
             total_pages: data.total_pages || 0
         };
+        recentTargetPage = recentPagination.page;
     }
 
-    function fetchRecentPage(filters, page) {
+    /**
+     * Go to another page of the table from one of its pagers.
+     *
+     * The one below the table also goes up to where the new page starts.
+     *
+     * @param {number} page Page to go to; brought into range if it is not.
+     * @param {Element} button Button of the pager.
+     */
+    function turnRecentPage(page, button) {
+        page = Math.max(1, Math.min(page, recentPagination.total_pages));
+
+        if ($(button).closest('#vigia-recent-pager-bottom').length) {
+            scrollToRecent();
+        }
+
+        fetchRecentPage(recentFilters, page, true);
+    }
+
+    /**
+     * Go up to the start of the recent activity box, if it is out of sight.
+     *
+     * On a phone the filters above the table fill the screen, so it goes up
+     * to the table instead.
+     */
+    function scrollToRecent() {
+        var box = $('.vigia-recent-activity')[0];
+        var table = $('#vigia-recent-table')[0];
+
+        if (!box || !table) {
+            return;
+        }
+
+        var tableOffset = table.getBoundingClientRect().top - box.getBoundingClientRect().top;
+        var target = tableOffset > window.innerHeight / 2 ? table : box;
+
+        if (target.getBoundingClientRect().top < 0) {
+            // The table is wider than the box there, which also moved sideways
+            var left = box.scrollLeft;
+            target.scrollIntoView();
+            box.scrollLeft = left;
+        }
+    }
+
+    /**
+     * Show that a page of the table is on its way, or that it is not any more.
+     *
+     * The rows stay until the new ones arrive. Replacing them with a single
+     * "Loading..." row made the page about 1000 px shorter, so the table went
+     * out of sight, and scrolling meanwhile left the new rows above the screen.
+     *
+     * @param {boolean} loading Whether a page is loading.
+     */
+    function setRecentLoading(loading) {
+        var $table = $('#vigia-recent-table');
+
+        $table.toggleClass('vigia-is-loading', loading).attr('aria-busy', loading ? 'true' : 'false');
+
+        if (!loading) {
+            return;
+        }
+
+        if ($table.find('tbody tr').not('.vigia-no-data').length === 0) {
+            $table.find('tbody').html(messageRow(8, vigiaData.strings.loading));
+        }
+
+        $('#vigia-recent-pager, #vigia-recent-pager-bottom').find('.vigia-pager-info').text(vigiaData.strings.loading);
+    }
+
+    /**
+     * Load a page of the table, from the cache if it is there.
+     *
+     * @param {Object} filters Filters to apply.
+     * @param {number} page Page to load.
+     * @param {boolean} [isPageTurn] Whether only the page changes.
+     */
+    function fetchRecentPage(filters, page, isPageTurn) {
         var $tbody = $('#vigia-recent-table tbody');
         var cacheKey = filtersCacheKey(filters, page);
+
+        // A cached page takes a number too, to discard the pages still on
+        // their way: the table jumped to them when they arrived.
+        var mySeq = ++recentRequestSeq;
+        recentTargetPage = page;
 
         if (recentPageCache[cacheKey]) {
             // The cached branch used to render the rows without touching
@@ -1257,17 +1427,19 @@ window.VigiaPaginator = (function($) {
             // a cached page and left the counter stranded — and since the
             // prev/next buttons work off that counter, the numbering stopped
             // following the table.
+            setRecentLoading(false);
             setRecentPagination(recentPageCache[cacheKey], page);
             renderRecentTable(recentPageCache[cacheKey]);
             return;
         }
 
-        $tbody.html('<tr class="vigia-no-data"><td colspan="6" class="vigia-loading">' + vigiaData.strings.loading + '</td></tr>');
+        setRecentLoading(true);
 
-        var mySeq = ++recentRequestSeq;
         apiRequest('recent', buildRecentRequestParams(filters, page), function(data) {
             // Discard stale responses if a newer request was fired meanwhile.
             if (mySeq !== recentRequestSeq) return;
+
+            setRecentLoading(false);
 
             // Server returns either an array (legacy) or a paged object.
             if (Array.isArray(data)) {
@@ -1282,6 +1454,25 @@ window.VigiaPaginator = (function($) {
             recentPageCache[cacheKey] = data;
 
             renderRecentTable(data);
+        }, function() {
+            if (mySeq !== recentRequestSeq) return;
+
+            setRecentLoading(false);
+
+            if (isPageTurn) {
+                // The rows and the pager stay on the page they were on, and the
+                // same button tries again.
+                recentTargetPage = recentPagination.page;
+                $tbody.find('.vigia-no-data').remove();
+                $tbody.prepend(messageRow(8, vigiaData.strings.error));
+            } else {
+                // The rows and the total belong to other filters or period.
+                recentPagination.total = 0;
+                recentPagination.total_pages = 0;
+                $tbody.html(messageRow(8, vigiaData.strings.error));
+            }
+
+            renderRecentPager();
         });
     }
 
@@ -1359,7 +1550,36 @@ window.VigiaPaginator = (function($) {
             '<button type="button" class="vigia-pager-btn vigia-recent-pager-next" title="' + escapeHtml(vigiaData.strings.next || 'Next') + '"' + (atEnd ? ' disabled' : '') + (singlePage ? ' style="display:none"' : '') + '>&rsaquo;</button>' +
             '<button type="button" class="vigia-pager-btn vigia-recent-pager-last" title="' + escapeHtml(vigiaData.strings.last || 'Last') + '"' + (atEnd ? ' disabled' : '') + (singlePage ? ' style="display:none"' : '') + '>&raquo;</button>';
 
+        // The buttons are new ones, so the focus has to be put back.
+        var active = document.activeElement;
+        var $pager = $(active).closest($pagers);
+        var focused = $pager.length ? (/vigia-recent-pager-(first|prev|next|last)/.exec(active.className) || [])[0] : '';
+
         $pagers.html(html);
+
+        if (focused) {
+            focusRecentPager($pager, focused);
+        }
+    }
+
+    /**
+     * Focus a button of a pager, without moving the page.
+     *
+     * @param {jQuery} $pager Pager.
+     * @param {string} buttonClass Class of the button. On the first and the
+     *                             last page it may be disabled, and then the
+     *                             focus goes to the first one that is not.
+     */
+    function focusRecentPager($pager, buttonClass) {
+        var $button = $pager.find('.' + buttonClass).not(':disabled');
+
+        if ($button.length === 0) {
+            $button = $pager.find('.vigia-pager-btn').not(':disabled').first();
+        }
+
+        if ($button.length) {
+            $button[0].focus({ preventScroll: true });
+        }
     }
 
     function readRecentFiltersFromUI() {
@@ -1427,6 +1647,9 @@ window.VigiaPaginator = (function($) {
             a.click();
             document.body.removeChild(a);
             URL.revokeObjectURL(url);
+        }, function() {
+            $btn.prop('disabled', false);
+            showNotice(escapeHtml(vigiaData.strings.error), 'error');
         });
     }
 
@@ -1464,6 +1687,10 @@ window.VigiaPaginator = (function($) {
                 html += '</label>';
             });
             $container.html(html);
+        }, function() {
+            // Asked for again the next time the list is opened
+            crawlerOptionsLoaded = false;
+            $('#vigia-filter-crawlers .vigia-multiselect-options').html('<p class="description">' + escapeHtml(vigiaData.strings.error) + '</p>');
         });
     }
 
@@ -1894,6 +2121,17 @@ window.VigiaPaginator = (function($) {
     }
 
     /**
+     * What to know before blocking a crawler, for the ones that have a note.
+     *
+     * @param {string} crawlerName Crawler name
+     * @return {string} Note, or an empty string.
+     */
+    function getCrawlerNote(crawlerName) {
+        var notes = vigiaData.crawlerNotes || {};
+        return Object.prototype.hasOwnProperty.call(notes, crawlerName) ? notes[crawlerName] : '';
+    }
+
+    /**
      * Get actions dropdown HTML for Recent Activity table
      * Shows different icon/color based on applied rules
      *
@@ -1939,6 +2177,11 @@ window.VigiaPaginator = (function($) {
                    '</button>' +
                    '<div class="vigia-block-menu">';
 
+        var note = getCrawlerNote(crawlerName);
+        if (note) {
+            html += '<span class="vigia-crawler-note">' + escapeHtml(note) + '</span>';
+        }
+
         // Disallow option
         if (blockedRobots) {
             html += '<span class="vigia-menu-disabled"><span class="dashicons dashicons-yes"></span>' + vigiaData.strings.disallowed + '</span>';
@@ -1982,7 +2225,13 @@ window.VigiaPaginator = (function($) {
         e.stopPropagation();
         var $menu = $(this).siblings('.vigia-block-menu');
         $('.vigia-block-menu').not($menu).removeClass('open');
-        $menu.toggleClass('open');
+        $menu.removeClass('vigia-menu-up').toggleClass('open');
+
+        // The box scrolls sideways, so it cuts off what does not fit below it
+        var box = $menu.closest('.vigia-recent-activity')[0];
+        if (box && $menu.hasClass('open') && $menu[0].getBoundingClientRect().bottom > box.getBoundingClientRect().bottom) {
+            $menu.addClass('vigia-menu-up');
+        }
     });
 
     // Close block menu on outside click

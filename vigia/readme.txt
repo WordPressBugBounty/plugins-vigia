@@ -4,7 +4,7 @@ Tags: ai, analytics, gpt, claude, llms
 Requires at least: 6.9
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 2.8.8
+Stable tag: 2.8.9
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -293,6 +293,10 @@ VigIA classifies each crawler hit into one of these buckets, indexed in the data
 
 Yes! In the main analytics page, scroll down to "Custom crawlers" and add your own User-Agent patterns to track.
 
+= Why are there no visits to my llms.txt or robots.txt? =
+
+VigIA only logs what reaches WordPress. When the file is a physical one, the server sends it on its own, and the same goes for pages answered by a page cache or a CDN. No visits does not mean nobody reads it.
+
 = Where is the data stored? =
 
 All data is stored in your WordPress database in a custom table (`wp_vigia_visits`). No data leaves your server.
@@ -442,6 +446,22 @@ JSON-LD (JavaScript Object Notation for Linked Data) is structured data that hel
 
 == Changelog ==
 
+= 2.8.9 =
+The dashboard no longer mixes data from different periods, and the buttons below Recent activity take you to the start of the list. It also tells you when data cannot be loaded, and recognizes Cloudflare-AI-Search, the crawler of Cloudflare AI Search.
+
+* Improved: Cloudflare-AI-Search is recognized. It is the crawler that Cloudflare uses when you turn on its AI Search for your site, so in Recent activity, in the robots.txt and User-Agent forms of the Extras page and in the list of crawlers, VigIA tells you that blocking it keeps that search from indexing your content.
+* Improved: Recent activity says what VigIA cannot see. Only what reaches WordPress is logged, not what the server, a page cache or a CDN answers first, such as a physical robots.txt or llms.txt, so no visits does not mean nobody reads it.
+* Improved: In the Extras page, the crawlers of the robots.txt and User-Agent forms are in alphabetical order, with your custom crawlers in their place.
+* Fix: Picking a long period and, right after, a shorter one could leave the data of the long one under the short one in the figures, the charts and the tables, because the long one takes longer to answer. The comparison had the same problem.
+* Fix: The buttons below Recent activity take you to the start of the list. The table was emptied while the next page loaded, which made the dashboard jump, and scrolling meanwhile left the new rows above the screen. The rows now stay, dimmed, until the new ones arrive. Reported by mianviru2.
+* Fix: In Recent activity, going back to a page already seen while another one was loading ended up on the other one, two quick clicks on Next moved a single page, and the buttons lost the keyboard focus.
+* Fix: When data could not be loaded, the tables, the list of crawlers of a page and the crawler filter stayed loading or empty, the figures and charts kept the previous period, and the button to export the filtered data stayed disabled. They now show the error, or no data, and you can try again.
+* Fix: In the last rows of Recent activity, or when there were only a few, the actions menu was cut off. It now opens upwards when it does not fit below.
+* Fix: The tooltips of the buttons to change page were always in English, except in Recent activity.
+* Fix: The AI Visibility Score did not read the JSON-LD of a page when it was a list of objects, so it did not find its types. The score of those pages can change.
+* Fix: In the LLMs tab, Last generated showed the time of the last attempt, even if it did not finish. It now shows when each file was written, llms.txt and llms-full.txt.
+* Fix: The Extras and AI Visibility pages loaded all the data of the dashboard every time they were opened, without using it, and gave two JavaScript errors.
+
 = 2.8.8 =
 VigIA keeps its robots.txt rules unless Visibility blocks AI crawlers, so rules set aside until now may be back: review them in VigIA Extras. Adding a rule no longer reports success when nothing was saved, and the AI score points to Visibility for what it manages.
 
@@ -526,8 +546,8 @@ For older changelog entries, please check the [changelog.txt](https://plugins.sv
 
 == Upgrade Notice ==
 
-= 2.8.8 =
-VigIA keeps its robots.txt rules unless Visibility blocks AI crawlers, so rules set aside until now may be back: review them in VigIA Extras. Adding a rule no longer reports success when nothing was saved, and the AI score points to Visibility for what it manages.
+= 2.8.9 =
+The dashboard no longer mixes data from different periods, and the buttons below Recent activity take you to the start of the list. It also tells you when data cannot be loaded, and recognizes Cloudflare-AI-Search, the crawler of Cloudflare AI Search.
 
 == Support ==
 

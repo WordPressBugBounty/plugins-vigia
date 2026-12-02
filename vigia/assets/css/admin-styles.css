@@ -463,6 +463,23 @@
     overflow-x: auto;
 }
 
+/* The pager below the table goes up to one of these. Core leaves room for the
+   admin bar (scroll-padding-top in admin-bar.css). */
+.vigia-recent-activity,
+#vigia-recent-table {
+    scroll-margin-top: 10px;
+}
+
+/* The rows stay while the next page loads, so the page keeps its height */
+#vigia-recent-table.vigia-is-loading tbody {
+    opacity: 0.5;
+    pointer-events: none;
+}
+
+.vigia-recent-activity .vigia-recent-note {
+    margin: 0 0 15px;
+}
+
 .vigia-recent-activity h3 {
     margin: 0 0 15px;
     font-size: 14px;
@@ -882,6 +899,15 @@
     font-weight: 600;
     color: #fff;
     text-transform: uppercase;
+}
+
+.vigia-crawler-note {
+    font-size: 12px;
+    color: #646970;
+}
+
+.vigia-crawler-note:empty {
+    display: none;
 }
 
 .vigia-crawler-count {
@@ -1750,6 +1776,21 @@
 
 .vigia-block-menu.open {
     display: block;
+}
+
+.vigia-block-menu.vigia-menu-up {
+    top: auto;
+    bottom: 100%;
+    margin: 0 0 2px;
+}
+
+.vigia-block-menu .vigia-crawler-note {
+    display: block;
+    width: 220px;
+    padding: 8px 12px;
+    border-bottom: 1px solid #f0f0f1;
+    white-space: normal;
+    text-align: left;
 }
 
 .vigia-block-menu button,

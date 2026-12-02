@@ -3102,18 +3102,21 @@ class VigIA_LLMS_Generator {
     }
 
     /**
-     * Get formatted last generated
+     * Date a generated file was written, formatted.
      *
+     * Read from the file and not from the `last_generated` setting, which is
+     * saved before building: when a build did not finish, the LLMs tab showed
+     * the time of the attempt next to the old files (2.8.9).
+     *
+     * @param array|false $info What get_file_info() returns for the file.
      * @return string
      */
-    public static function get_last_generated_formatted() {
-        $settings = self::get_settings();
-
-        if ( empty( $settings['last_generated'] ) ) {
+    public static function get_last_generated_formatted( $info ) {
+        if ( empty( $info['modified'] ) ) {
             return __( 'Never', 'vigia' );
         }
 
-        $ts   = $settings['last_generated'];
+        $ts   = (int) $info['modified'];
         $date = wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), $ts );
         $diff = human_time_diff( $ts, time() );
 

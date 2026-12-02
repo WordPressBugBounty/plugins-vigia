@@ -111,6 +111,14 @@
             blockFromCompliance(crawlerName, $btn);
         });
 
+        // What to know before blocking the crawler picked, if there is something
+        $('#vigia-robots-crawler, #vigia-block-crawler').on('change', function() {
+            var notes = vigiaData.crawlerNotes || {};
+            var name = $(this).val();
+            var note = Object.prototype.hasOwnProperty.call(notes, name) ? notes[name] : '';
+            $(this).closest('.vigia-form-row').next('.vigia-crawler-note').text(note);
+        });
+
         // Add User-Agent block from selector
         $('#vigia-add-block-ua').on('click', function() {
             var $select = $('#vigia-block-crawler');
@@ -223,7 +231,7 @@
 
                     // Remove crawler from selector
                     $('#vigia-robots-crawler option[value="' + crawlerName + '"]').remove();
-                    $('#vigia-robots-crawler').val('');
+                    $('#vigia-robots-crawler').val('').trigger('change');
                 } else {
                     alert(response.data || vigiaData.strings.error);
                 }

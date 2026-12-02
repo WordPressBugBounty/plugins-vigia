@@ -452,6 +452,13 @@ class VigIA_Crawler_Detector {
             'company'  => 'Cloudflare',
             'category' => 'search',
         ),
+        // 2.8.9. UA: Cloudflare-AI-Search (https://developers.cloudflare.com/ai-search; ai-search@cloudflare.com).
+        // See get_crawler_notes() before blocking it.
+        'Cloudflare-AI-Search' => array(
+            'name'     => 'Cloudflare-AI-Search',
+            'company'  => 'Cloudflare',
+            'category' => 'search',
+        ),
 
         // 2.8.7: the rest of the training crawlers that Visibility 3.4.1 can block, from the
         // __usage_ai-training group of www.google.com/robots.txt (27 Nov 2026), named as there.
@@ -679,6 +686,19 @@ class VigIA_Crawler_Detector {
         }
         
         return $all;
+    }
+
+    /**
+     * What to know before blocking a crawler, for the ones that need it.
+     *
+     * @since 2.8.9
+     *
+     * @return array<string,string> Crawler name => note.
+     */
+    public static function get_crawler_notes() {
+        return array(
+            'Cloudflare-AI-Search' => __( 'It crawls this site for its own AI search, turned on in Cloudflare. If you block it, that search cannot index your content.', 'vigia' ),
+        );
     }
 
     /**

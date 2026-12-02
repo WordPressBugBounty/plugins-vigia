@@ -3,6 +3,20 @@ VigIA — Full changelog
 For each release, see the entries below. The latest version is always at the top.
 The current release notes also live in readme.txt under "== Changelog ==".
 
+= 2.8.9 =
+* Improved: Cloudflare-AI-Search is recognized. It is the crawler that Cloudflare uses when you turn on its AI Search for your site, so in Recent activity, in the robots.txt and User-Agent forms of the Extras page and in the list of crawlers, VigIA tells you that blocking it keeps that search from indexing your content.
+* Improved: Recent activity says what VigIA cannot see. Only what reaches WordPress is logged, not what the server, a page cache or a CDN answers first, such as a physical robots.txt or llms.txt, so no visits does not mean nobody reads it.
+* Improved: In the Extras page, the crawlers of the robots.txt and User-Agent forms are in alphabetical order, with your custom crawlers in their place.
+* Fix: Picking a long period and, right after, a shorter one could leave the data of the long one under the short one in the figures, the charts and the tables, because the long one takes longer to answer. The comparison had the same problem.
+* Fix: The buttons below Recent activity take you to the start of the list. The table was emptied while the next page loaded, which made the dashboard jump, and scrolling meanwhile left the new rows above the screen. The rows now stay, dimmed, until the new ones arrive. Reported by mianviru2.
+* Fix: In Recent activity, going back to a page already seen while another one was loading ended up on the other one, two quick clicks on Next moved a single page, and the buttons lost the keyboard focus.
+* Fix: When data could not be loaded, the tables, the list of crawlers of a page and the crawler filter stayed loading or empty, the figures and charts kept the previous period, and the button to export the filtered data stayed disabled. They now show the error, or no data, and you can try again.
+* Fix: In the last rows of Recent activity, or when there were only a few, the actions menu was cut off. It now opens upwards when it does not fit below.
+* Fix: The tooltips of the buttons to change page were always in English, except in Recent activity.
+* Fix: The AI Visibility Score did not read the JSON-LD of a page when it was a list of objects, so it did not find its types. The score of those pages can change.
+* Fix: In the LLMs tab, Last generated showed the time of the last attempt, even if it did not finish. It now shows when each file was written, llms.txt and llms-full.txt.
+* Fix: The Extras and AI Visibility pages loaded all the data of the dashboard every time they were opened, without using it, and gave two JavaScript errors.
+
 = 2.8.8 =
 * Improved: With Visibility active, the AI Visibility Score sends you to Visibility to turn on llms.txt, llms-full.txt, Markdown for agents or Site Identity, as the Extras tabs already did. Until now it asked you to set them up in VigIA, also when Visibility was already generating them and that tab was disabled. Its note lists what Visibility generates and what neither plugin does, instead of always saying you have the complete stack.
 * Improved: The score recognizes who is behind the site whatever its type (a person, a local business, an online store), not only a plain Organization, and counts the SearchAction, which goes inside the WebSite node and could never be found. The score of a homepage can go up.

@@ -368,8 +368,13 @@ class VigIA_Visibility_Analyzer {
 				if ( ! is_array( $decoded ) ) {
 					continue;
 				}
-				$found = isset( $decoded['@graph'] ) && is_array( $decoded['@graph'] ) ? $decoded['@graph'] : array( $decoded );
-				$nodes = array_merge( $nodes, array_filter( $found, 'is_array' ) );
+
+				// One object, or a list of them, each with its nodes in @graph or not.
+				$objects = wp_is_numeric_array( $decoded ) ? array_filter( $decoded, 'is_array' ) : array( $decoded );
+				foreach ( $objects as $object ) {
+					$found = isset( $object['@graph'] ) && is_array( $object['@graph'] ) ? $object['@graph'] : array( $object );
+					$nodes = array_merge( $nodes, array_filter( $found, 'is_array' ) );
+				}
 			}
 		}
 
